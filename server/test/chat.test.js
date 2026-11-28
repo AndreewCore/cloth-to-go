@@ -33,6 +33,8 @@ async function chatApp(chat = {}) {
       ask: async (req) => { calls.push(req); return { text: "Unos 2.700 litros.", blocked: false }; },
       knowledge: KNOWLEDGE,
       allow: () => true,
+      // Sin catálogo: estas pruebas son las del asistente del agua y no tocan la base.
+      catalog: null,
       ...chat,
     },
   });

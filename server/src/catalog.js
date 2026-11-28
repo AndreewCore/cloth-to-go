@@ -238,6 +238,22 @@ export function productToApi(p, busy, photoUrl = (img) => img, holidays = new Se
 }
 
 /**
+ * Catálogo público tal como lo ve el cliente: lo comparten `GET /api/products`
+ * y la herramienta del asistente, para que ninguno de los dos pueda enseñar
+ * algo que el otro esconde.
+ * @param {(img: string) => string} [photoUrl] Convierte claves de fotos en URL.
+ * @returns {Promise<object[]>} Modelos con `productToApi()`.
+ */
+export async function listPublicProducts(photoUrl = (img) => img) {
+  const [modelos, busy, feriados] = await Promise.all([
+    prisma.product.findMany({ include: MODELO_COMPLETO, orderBy: { id: "asc" } }),
+    busyItemIds(prisma),
+    holidaySet(),
+  ]);
+  return modelos.map((p) => productToApi(p, busy, photoUrl, feriados)).filter(Boolean);
+}
+
+/**
  * Siguiente código de inventario `CAT-AA-NNNN` para un prefijo (§5).
  *
  * El contador se incrementa en una sola sentencia (`INSERT … ON CONFLICT`)
@@ -321,14 +337,8 @@ export function registerCatalogRoutes(app, { requireCapability }, { storage }) {
   // Catálogo público: un modelo por entrada, ordenado por id. Las fotos subidas
   // desde el panel salen como URL absoluta: la app y la web viven en otro origen.
   app.get("/api/products", async (req) => {
-    const [modelos, busy, feriados] = await Promise.all([
-      prisma.product.findMany({ include: MODELO_COMPLETO, orderBy: { id: "asc" } }),
-      busyItemIds(prisma),
-      holidaySet(),
-    ]);
     const origin = requestOrigin(req);
-    const foto = (img) => catalogPhotoUrl(storage, img, origin);
-    return modelos.map((p) => productToApi(p, busy, foto, feriados)).filter(Boolean);
+    return listPublicProducts((img) => catalogPhotoUrl(storage, img, origin));
   });
 
   // Taxonomía pública: con ella se construyen los filtros (fase 3) y el
