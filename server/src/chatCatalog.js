@@ -68,7 +68,7 @@ export function buildCatalogTool(taxonomy) {
     parameters: {
       type: "OBJECT",
       properties: {
-        categoria: { type: "STRING", enum: enums.categoria, description: `Categoría: ${glosa(names.categoria)}.` },
+        categoria: { type: "STRING", enum: enums.categoria, description: `Categoría, solo si el usuario la nombra: ${glosa(names.categoria)}.` },
         color: { type: "STRING", enum: enums.color, description: `Color: ${glosa(names.color)}.` },
         talla: { type: "STRING", enum: enums.talla, description: "Talla de ropa (XS–XXL) o de calzado (número)." },
         material: { type: "STRING", enum: enums.material, description: `Material: ${glosa(names.material)}.` },
@@ -182,4 +182,99 @@ export function searchCatalog(query, products, names) {
   // Orden estable: disponibles primero, el resto en el orden del catálogo.
   rows.sort((a, b) => Number(b.disponible) - Number(a.disponible));
   return rows.slice(0, TOOL_MAX_RESULTS);
+}
+
+/** Comienzo de toda respuesta de catálogo; el banco de preguntas trampa lo usa para clasificar. */
+export const CATALOG_REPLY_START = "Busqué";
+
+/** Lo que sale cuando ninguna búsqueda tuvo argumentos válidos. */
+export const SEARCH_FAILED_REPLY =
+  "No pude buscar eso en el catálogo. Prueba preguntando por un tipo de prenda, un color o una talla.";
+
+/**
+ * Largo máximo de la respuesta de catálogo. Queda por debajo del tope de cada
+ * turno del historial (1000): la web la reenvía como turno del modelo y un
+ * texto más largo haría fallar la pregunta siguiente con un 400.
+ */
+export const CATALOG_REPLY_MAX = 900;
+
+const PRICE_NOTE = "El precio es por un día; el total de tu alquiler lo calcula el carrito.";
+const MORE_NOTE = "Hay más resultados: míralos en el catálogo de la web.";
+
+/**
+ * Describe en palabras una búsqueda ya validada, con los nombres de la
+ * taxonomía: así el usuario ve qué se buscó y no solo lo que salió.
+ * @param {object} query
+ * @param {object} names
+ * @returns {string}
+ */
+function describeQuery(query, names) {
+  const partes = [];
+  if (query.texto) partes.push(`«${query.texto}»`);
+  if (query.categoria) partes.push(`categoría ${names.categoria.get(query.categoria) ?? query.categoria}`);
+  if (query.color) partes.push(`color ${(names.color.get(query.color) ?? query.color).toLowerCase()}`);
+  if (query.talla) partes.push(`talla ${query.talla}`);
+  if (query.material) partes.push(`material ${(names.material.get(query.material) ?? query.material).toLowerCase()}`);
+  return partes.length ? partes.join(", ") : "en todo el catálogo";
+}
+
+/**
+ * Una fila como línea de texto. Lleva el precio con su unidad, para que nunca
+ * se lea como el total del alquiler.
+ * @param {object} row Salida de `toPublicRow()`.
+ * @returns {string}
+ */
+function rowLine(row) {
+  const precio = row.precioDia === null ? "precio en la ficha" : `$${row.precioDia.toFixed(2)} por día`;
+  const estado = row.disponible ? "disponible" : "no disponible por ahora";
+  return `• ${row.nombre} · talla ${row.talla} · ${row.color.toLowerCase()} · ` +
+    `${row.material.toLowerCase()} · ${precio} · ${estado}`;
+}
+
+/**
+ * Redacta la respuesta de catálogo solo con las filas que devolvió la
+ * herramienta. El modelo no escribe esta parte: así no puede inventar una
+ * talla, un color, una disponibilidad ni un precio.
+ * @param {({query: object, rows: object[]}|{error: true})[]} searches Búsquedas de la pregunta, en orden.
+ * @param {object} names Nombres por clave (`buildCatalogTool().names`).
+ * @returns {string} Texto plano, de `CATALOG_REPLY_MAX` caracteres como mucho.
+ */
+export function composeCatalogReply(searches, names) {
+  const valid = searches.filter((s) => !s.error);
+  if (!valid.length) return SEARCH_FAILED_REPLY;
+
+  const lines = [];
+  const shown = new Set();
+  const asked = new Set();
+  let conPrecio = false;
+  let cortado = false;
+  // Reserva para las notas del final: el recorte nunca se las come.
+  const budget = CATALOG_REPLY_MAX - PRICE_NOTE.length - MORE_NOTE.length - 2;
+  const used = () => lines.join("\n").length;
+
+  for (const { query, rows } of valid) {
+    const head = `${CATALOG_REPLY_START} ${describeQuery(query, names)}:`;
+    // El modelo puede repetir la misma búsqueda: se cuenta una vez.
+    if (asked.has(head)) continue;
+    asked.add(head);
+    const nuevas = rows.map((row) => ({ row, line: rowLine(row) })).filter(({ line }) => !shown.has(line));
+    if (!rows.length || !nuevas.length) {
+      const fin = rows.length ? " lo mismo de arriba." : " no encontré prendas.";
+      if (used() + head.length + fin.length + 1 > budget) { cortado = true; break; }
+      lines.push(head + fin);
+      continue;
+    }
+    if (used() + head.length + 1 > budget) { cortado = true; break; }
+    lines.push(head);
+    for (const { row, line } of nuevas) {
+      if (used() + line.length + 1 > budget) { cortado = true; break; }
+      lines.push(line);
+      shown.add(line);
+      if (row.precioDia !== null) conPrecio = true;
+    }
+    if (cortado) break;
+  }
+  if (conPrecio) lines.push(PRICE_NOTE);
+  if (cortado) lines.push(MORE_NOTE);
+  return lines.join("\n");
 }

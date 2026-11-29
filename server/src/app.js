@@ -29,7 +29,9 @@ import { MULTIPART_LIMITS, createUploadLimiter } from "./photos.js";
 import { storageFromEnv } from "./storage.js";
 import { registerImpactRoutes } from "./impact.js";
 import { registerCalendarRoutes } from "./calendar.js";
-import { registerChatRoutes, createGeminiAsk, createChatLimiter, loadKnowledge } from "./chat.js";
+import {
+  registerChatRoutes, createGeminiAsk, createChatLimiter, loadKnowledge, DEFAULT_GEMINI_MODEL,
+} from "./chat.js";
 
 /**
  * Resuelve la política de CORS a partir de CORS_ORIGINS.
@@ -232,14 +234,7 @@ export function buildApp(opts = {}) {
       : process.env.GEMINI_API_KEY
         ? createGeminiAsk({
             apiKey: process.env.GEMINI_API_KEY,
-            // Versión fija y no el alias `gemini-flash-lite-latest`: en
-            // noviembre de 2026 el alias pasó a un modelo saturado que tardaba
-            // 30–60 s y el servidor cortaba a los 20 s. 3.1 Flash Lite responde
-            // en ~2 s con los documentos completos. Lite porque contestar desde
-            // unos documentos no necesita más. Si Google lo retira (como hizo
-            // con gemini-2.5-flash para cuentas nuevas), se cambia con
-            // GEMINI_MODEL en Render, sin tocar código.
-            model: process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite",
+            model: process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
           })
         : null,
     knowledge: chat.knowledge ?? loadKnowledge(),

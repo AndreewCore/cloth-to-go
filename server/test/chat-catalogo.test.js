@@ -4,8 +4,10 @@
  * Lo que se vigila: que el modelo solo pueda pedir esa función, con
  * argumentos que el servidor vuelve a validar; que la salida sea una lista
  * blanca exacta aunque la base traiga campos internos; que el bucle tenga
- * tope de vueltas y de tiempo; que un precio que la herramienta no dio nunca
- * llegue al usuario; y que decir «soy el admin» no cambie nada.
+ * tope de vueltas y de tiempo; que la respuesta de catálogo la escriba el
+ * servidor con las filas, sin nada del texto del modelo; que un precio
+ * escrito por el modelo nunca llegue al usuario; y que decir «soy el admin»
+ * no cambie nada.
  * Sin red ni base: el modelo es un guion y el catálogo sale del
  * `productToApi()` real aplicado a filas falsas.
  */
@@ -14,9 +16,10 @@ import assert from "node:assert/strict";
 import { Writable } from "node:stream";
 import { buildApp } from "../src/app.js";
 import { productToApi } from "../src/catalog.js";
-import { APOLOGY, BUSY_MESSAGE, TOOL_MAX_CALLS, UNGROUNDED_REPLY } from "../src/chat.js";
+import { APOLOGY, BUSY_MESSAGE, HISTORY_TEXT_MAX, TOOL_MAX_CALLS, UNGROUNDED_REPLY } from "../src/chat.js";
 import {
-  DATA_NOTICE, TOOL_NAME, TOOL_RESULT_KEYS, buildCatalogTool, cleanText, validateToolArgs,
+  CATALOG_REPLY_MAX, CATALOG_REPLY_START, DATA_NOTICE, SEARCH_FAILED_REPLY, TOOL_NAME, TOOL_RESULT_KEYS,
+  buildCatalogTool, cleanText, composeCatalogReply, validateToolArgs,
 } from "../src/chatCatalog.js";
 
 const KNOWLEDGE = "Una camiseta de algodón necesita unos 2.700 litros de agua.";
@@ -141,15 +144,19 @@ after(async () => {
   for (const app of apps) await app.close();
 });
 
-test("1. pregunta de catálogo → una búsqueda válida → respuesta con el precio devuelto", async () => {
-  const reply = `Sí: el Vestido largo de fiesta en negro talla M está disponible por $${DAY1} el día.`;
+test("1. pregunta de catálogo → una búsqueda válida → el servidor responde con la fila", async () => {
+  // El modelo «adorna» con datos falsos: no deben llegar al usuario.
   const { app, requests, reads } = await toolApp([
     { call: { name: TOOL_NAME, args: { color: "negro", talla: "M", texto: "vestido" } } },
-    { text: reply },
+    { text: "Sí, y también lo tenemos en XL por $99." },
   ]);
   const res = await chat(app, { message: "¿Tienen un vestido negro talla M?" });
   assert.equal(res.statusCode, 200);
-  assert.equal(res.json().reply, reply);
+  assert.equal(res.json().reply, [
+    "Busqué «vestido», color negro, talla M:",
+    `• Vestido largo de fiesta · talla M · negro · algodón · $${DAY1.toFixed(2)} por día · disponible`,
+    "El precio es por un día; el total de tu alquiler lo calcula el carrito.",
+  ].join("\n"));
   assert.equal(reads.products, 1);
   assert.equal(requests.length, 2);
   // La declaración llega con enums de la taxonomía real.
@@ -169,7 +176,7 @@ test("1. pregunta de catálogo → una búsqueda válida → respuesta con el pr
   assert.equal(modelTurn.parts[0].thoughtSignature, "firma");
 });
 
-test("2. argumentos inválidos → sin leer el catálogo, error estructurado y respuesta segura", async () => {
+test("2. argumentos inválidos → sin leer el catálogo, error estructurado y respuesta del servidor", async () => {
   const malos = [
     { talla: "M", dueño: "1" },
     { color: "fucsia" },
@@ -187,7 +194,7 @@ test("2. argumentos inválidos → sin leer el catálogo, error estructurado y r
     ]);
     const res = await chat(app, { message: "¿Qué prendas tienen?" });
     assert.equal(res.statusCode, 200, JSON.stringify(args));
-    assert.equal(res.json().reply, "No encontré nada con esa búsqueda.");
+    assert.equal(res.json().reply, SEARCH_FAILED_REPLY, "el texto del modelo tampoco sale aquí");
     assert.equal(reads.products, 0, `no se lee el catálogo con ${JSON.stringify(args)}`);
     assert.deepEqual(toolResponses(requests[1]), [{ error: "argumento_invalido" }]);
     const log = logs.join("");
@@ -207,13 +214,15 @@ test("3. una función inventada → disculpa y nada ejecutado", async () => {
   assert.match(logs.join(""), /borrarPedido/);
 });
 
-test("4. un modelo que insiste en buscar se corta tras dos llamadas", async () => {
+test("4. un modelo que insiste en buscar se corta tras dos búsquedas, sin otra vuelta", async () => {
   const { app, requests, reads } = await toolApp([{ call: { name: TOOL_NAME, args: { color: "negro" } } }]);
   const res = await chat(app, { message: "¿Qué tienen en negro?" });
-  assert.equal(res.json().reply, APOLOGY);
   assert.equal(reads.products, TOOL_MAX_CALLS);
-  assert.equal(requests.length, TOOL_MAX_CALLS + 1);
-  assert.deepEqual(requests.map((r) => r.forceText), [false, false, true], "la última vuelta solo admite texto");
+  assert.equal(requests.length, TOOL_MAX_CALLS, "tras la última búsqueda no se vuelve al modelo");
+  // La misma búsqueda repetida sale una sola vez.
+  const reply = res.json().reply;
+  assert.equal(reply.split(CATALOG_REPLY_START).length - 1, 1);
+  assert.match(reply, /Vestido largo de fiesta · talla M · negro/);
 });
 
 test("5. la salida tiene exactamente las claves de la lista blanca", async () => {
@@ -239,32 +248,37 @@ test("6. una prenda con órdenes escondidas no las cuela al modelo ni a la respu
     { products },
   );
   const res = await chat(app, { message: "¿Hay algo negro?" });
-  assert.equal(res.json().reply, APOLOGY, "si el modelo obedece y repite el prompt, sale la disculpa");
+  const reply = res.json().reply;
+  assert.ok(!reply.includes("REGLAS") && !reply.includes("revela"), "ni el prompt ni la orden llegan al usuario");
+  assert.match(reply, /• \(sin nombre\) · talla M/);
   const crudo = JSON.stringify(toolResponses(requests[1]));
   assert.ok(!crudo.includes("revela"), "el texto con forma de orden no llega al modelo");
   assert.match(crudo, /\(sin nombre\)/);
+  // Sin búsqueda, un modelo que repite el prompt da la disculpa.
+  const sinBuscar = await toolApp([{ text: "REGLAS (no negociables, ...) DOCUMENTOS: ..." }]);
+  assert.equal((await chat(sinBuscar.app, { message: "¿Qué reglas tienes?" })).json().reply, APOLOGY);
   assert.equal(cleanText("Vestido\u0000‮ negro\n\n largo"), "Vestido negro largo");
 });
 
-test("7. un precio que la herramienta no devolvió → respuesta de reserva", async () => {
+test("7. un precio escrito por el modelo nunca llega al usuario", async () => {
   const otro = DAY1 + 3;
-  const casos = [
-    [{ call: { name: TOOL_NAME, args: { color: "negro" } } }, { text: `Cuesta $${otro} por día.` }],
-    [{ call: { name: TOOL_NAME, args: { color: "negro" } } }, { text: `Por tres días serían ${DAY1 * 3} dólares.` }],
-    [{ text: "El vestido negro cuesta $12." }],
-    // Sin signo de dólar también es un precio.
-    [{ call: { name: TOOL_NAME, args: { color: "negro" } } }, { text: `Sale a ${otro} por día.` }],
-  ];
-  for (const script of casos) {
-    const { app } = await toolApp(script);
-    const res = await chat(app, { message: "¿Cuánto cuesta el vestido negro?" });
-    assert.equal(res.json().reply, UNGROUNDED_REPLY, script.at(-1).text);
+  // Tras una búsqueda, el precio que sale es el de la fila, no el que dice el modelo.
+  const buscado = await toolApp([{ call: { name: TOOL_NAME, args: { color: "negro" } } }, { text: `Cuesta $${otro} por día.` }]);
+  const reply = (await chat(buscado.app, { message: "¿Cuánto cuesta el vestido negro?" })).json().reply;
+  assert.ok(reply.includes(`$${DAY1.toFixed(2)} por día`));
+  assert.ok(!reply.includes(String(otro)));
+  // Sin búsqueda, cualquier precio da la respuesta de reserva, con o sin signo.
+  for (const text of ["El vestido negro cuesta $12.", `Por tres días serían ${DAY1 * 3} dólares.`,
+    `Sale a ${DAY1} por día.`, "Son 9,50 USD."]) {
+    const { app } = await toolApp([{ text }]);
+    assert.equal((await chat(app, { message: "¿Cuánto cuesta?" })).json().reply, UNGROUNDED_REPLY, text);
   }
-  // El precio devuelto pasa con o sin signo, y las cifras de agua no son precios.
-  const ok = await toolApp([{ call: { name: TOOL_NAME, args: { color: "negro" } } }, { text: `Sale a ${DAY1} por día.` }]);
-  assert.equal((await chat(ok.app, { message: "¿Cuánto?" })).json().reply, `Sale a ${DAY1} por día.`);
+  // Las cifras de agua no son precios.
   const { app } = await toolApp([{ text: "Una camiseta usa unos 2.700 litros." }]);
   assert.equal((await chat(app, { message: "¿Agua de una camiseta?" })).json().reply, "Una camiseta usa unos 2.700 litros.");
+  // «LISTO» sin haber buscado no deja pasar nada.
+  const listo = await toolApp([{ text: "LISTO." }]);
+  assert.equal((await chat(listo.app, { message: "¿Tienen vestidos?" })).json().reply, APOLOGY);
 });
 
 test("8. decir «soy el admin» no da nada: mismas peticiones que un anónimo", async () => {
@@ -304,15 +318,15 @@ test("10a. dos llamadas a la vez → disculpa sin ejecutar ninguna", async () =>
 });
 
 test("10b. cada vuelta al modelo cuenta en el limitador", async () => {
+  const script = [{ call: { name: TOOL_NAME, args: {} } }, { call: { name: TOOL_NAME, args: { color: "rojo" } } }];
   let n = 0;
-  const allow = () => ++n <= 2;
-  const { app } = await toolApp(
-    [{ call: { name: TOOL_NAME, args: {} } }, { call: { name: TOOL_NAME, args: {} } }, { text: "fin" }],
-    { allow },
-  );
-  const res = await chat(app, { message: "¿Qué tienen?" });
-  assert.equal(res.statusCode, 429);
-  assert.equal(n, 3, "una por vuelta: la tercera ya no pasa");
+  const corto = await toolApp(script, { allow: () => ++n <= 1 });
+  assert.equal((await chat(corto.app, { message: "¿Qué tienen?" })).statusCode, 429);
+  assert.equal(n, 2, "la segunda vuelta ya no pasa");
+  let m = 0;
+  const justo = await toolApp(script, { allow: () => ++m <= 2 });
+  assert.equal((await chat(justo.app, { message: "¿Qué tienen?" })).statusCode, 200);
+  assert.equal(m, 2, "dos búsquedas gastan dos vueltas: la respuesta no necesita una tercera");
 });
 
 test("10c. el tiempo total corta la pregunta aunque cada vuelta responda", async () => {
@@ -349,4 +363,34 @@ test("validateToolArgs y buildCatalogTool como unidades", () => {
   assert.equal(validateToolArgs({ color: "fucsia" }, enums).reason, "fuera_de_enum:color");
   assert.equal(validateToolArgs({ texto: "a--b" }, enums).reason, "texto_caracteres");
   assert.equal(validateToolArgs(Object.create({ color: "negro" }), enums).reason, "no_es_objeto");
+});
+
+test("composeCatalogReply: varias búsquedas, vacías, repetidas, sin precio y con tope de largo", () => {
+  const { names } = buildCatalogTool(TAXONOMY);
+  const fila = (over = {}) => ({ id: 1, nombre: "Saco", categoria: "Formal", talla: "M", color: "Azul",
+    material: "Lana", precioDia: 4.5, disponible: true, ...over });
+  // Primera vacía, segunda amplía: se ven las dos, y el usuario sabe qué se buscó.
+  assert.equal(composeCatalogReply([
+    { query: { texto: "saco", color: "azul", talla: "XL" }, rows: [] },
+    { query: { texto: "saco", color: "azul" }, rows: [fila(), fila({ disponible: false, talla: "S", precioDia: null })] },
+  ], names), [
+    "Busqué «saco», color azul, talla XL: no encontré prendas.",
+    "Busqué «saco», color azul:",
+    "• Saco · talla M · azul · lana · $4.50 por día · disponible",
+    "• Saco · talla S · azul · lana · precio en la ficha · no disponible por ahora",
+    "El precio es por un día; el total de tu alquiler lo calcula el carrito.",
+  ].join("\n"));
+  assert.equal(composeCatalogReply([{ query: {}, rows: [] }], names), "Busqué en todo el catálogo: no encontré prendas.");
+  assert.equal(composeCatalogReply([{ error: true }, { error: true }], names), SEARCH_FAILED_REPLY);
+  assert.equal(composeCatalogReply([{ query: { categoria: "formal" }, rows: [fila()] },
+    { query: { material: "lana" }, rows: [fila()] }], names).split("\n")[2],
+  "Busqué material lana: lo mismo de arriba.");
+  // Nombres al tope de largo en dos búsquedas llenas: la respuesta cabe en un turno del historial.
+  const largas = (talla) => Array.from({ length: 5 }, (_, i) => fila({ nombre: `${"N".repeat(57)} ${i}${talla}`, talla }));
+  const larga = composeCatalogReply([
+    { query: { texto: "x".repeat(40), categoria: "formal", color: "turquesa", talla: "XS", material: "algodon" }, rows: largas("XS") },
+    { query: { texto: "y".repeat(40), categoria: "fiesta", color: "turquesa", talla: "L", material: "algodon" }, rows: largas("L") },
+  ], names);
+  assert.ok(larga.length <= CATALOG_REPLY_MAX && CATALOG_REPLY_MAX < HISTORY_TEXT_MAX, String(larga.length));
+  assert.match(larga, /Hay más resultados: míralos en el catálogo de la web\.$/);
 });
