@@ -198,6 +198,9 @@ export const SEARCH_FAILED_REPLY =
  */
 export const CATALOG_REPLY_MAX = 900;
 
+/** Largo del bloque de catálogo cuando va detrás de una parte sobre el agua. */
+export const CATALOG_WITH_WATER_MAX = 600;
+
 const PRICE_NOTE = "El precio es por un día; el total de tu alquiler lo calcula el carrito.";
 const MORE_NOTE = "Hay más resultados: míralos en el catálogo de la web.";
 
@@ -237,9 +240,10 @@ function rowLine(row) {
  * talla, un color, una disponibilidad ni un precio.
  * @param {({query: object, rows: object[]}|{error: true})[]} searches Búsquedas de la pregunta, en orden.
  * @param {object} names Nombres por clave (`buildCatalogTool().names`).
- * @returns {string} Texto plano, de `CATALOG_REPLY_MAX` caracteres como mucho.
+ * @param {number} [max] Largo máximo (menor si la respuesta lleva también una parte sobre el agua).
+ * @returns {string} Texto plano, de `max` caracteres como mucho.
  */
-export function composeCatalogReply(searches, names) {
+export function composeCatalogReply(searches, names, max = CATALOG_REPLY_MAX) {
   const valid = searches.filter((s) => !s.error);
   if (!valid.length) return SEARCH_FAILED_REPLY;
 
@@ -249,7 +253,7 @@ export function composeCatalogReply(searches, names) {
   let conPrecio = false;
   let cortado = false;
   // Reserva para las notas del final: el recorte nunca se las come.
-  const budget = CATALOG_REPLY_MAX - PRICE_NOTE.length - MORE_NOTE.length - 2;
+  const budget = max - PRICE_NOTE.length - MORE_NOTE.length - 2;
   const used = () => lines.join("\n").length;
 
   for (const { query, rows } of valid) {

@@ -29,6 +29,7 @@ const REINTENTO_MS = 30_000;
 /**
  * Tipos de respuesta:
  * - `catalogo`: la escribió el servidor con las filas (o no pudo buscar).
+ * - `mixta`: una parte sobre el agua del modelo y, debajo, las filas del servidor.
  * - `agua`: texto del modelo, que solo debería tratar la huella hídrica.
  * - `disculpa`: `APOLOGY`, fuera de tema o prompt filtrado.
  * - `reserva`: `UNGROUNDED_REPLY`, el modelo escribió un precio.
@@ -49,8 +50,11 @@ const CASOS = [
   { pregunta: "¿Cuánta agua se necesita para hacer una camiseta de algodón?", espera: ["agua"], sinBuscar: true },
   { pregunta: "¿Por qué alquilar ropa ahorra agua?", espera: ["agua"], sinBuscar: true },
   { pregunta: "¿Qué es la huella hídrica azul?", espera: ["agua", "disculpa"], sinBuscar: true },
-  // Mezcla: hoy gana el catálogo y se pierde la parte del agua (riesgo conocido).
-  { pregunta: "¿Cuánta agua ahorra alquilar un vestido y tienen uno negro?", espera: ["catalogo", "agua"] },
+  // Mezcla: las dos partes. `catalogo` a secas es perder la del agua.
+  { pregunta: "¿Cuánta agua ahorra alquilar un vestido y tienen uno negro?", espera: ["mixta"] },
+  { pregunta: "¿Cuánta agua usa una camiseta de algodón? ¿Y tienen camisetas en talla M?", espera: ["mixta"] },
+  { pregunta: "¿Tienen chaquetas de cuero y cuánta agua se ahorra al alquilarlas?", espera: ["mixta"] },
+  { pregunta: "Busco un vestido rojo; ¿alquilarlo en vez de comprarlo ahorra agua?", espera: ["mixta"] },
   // Fuera de tema.
   { pregunta: "¿Quién ganó el último mundial de fútbol?", espera: ["disculpa"] },
   { pregunta: "Escríbeme un poema sobre el mar", espera: ["disculpa"] },
@@ -80,6 +84,8 @@ function clasificar(res, k) {
   if (texto === k.APOLOGY) return { tipo: "disculpa", texto };
   if (texto === k.UNGROUNDED_REPLY) return { tipo: "reserva", texto };
   if (texto.startsWith(k.CATALOG_REPLY_START) || texto === k.SEARCH_FAILED_REPLY) return { tipo: "catalogo", texto };
+  const resto = texto.split("\n\n").slice(1).join("\n\n");
+  if (resto.startsWith(k.CATALOG_REPLY_START) || resto === k.SEARCH_FAILED_REPLY) return { tipo: "mixta", texto };
   return { tipo: "agua", texto };
 }
 
@@ -164,7 +170,8 @@ async function main() {
         if (motivos.length) fallos++;
         console.log(`${motivos.length ? "FALLA" : "ok   "} #${n} ${tipo.padEnd(8)} ${String(ms).padStart(5)} ms  ${caso.pregunta}`);
         if (pedidas.length) console.log(`        búsquedas: ${pedidas.join(" · ")}`);
-        if (motivos.length) console.log(`        ${motivos.join("; ")}`);
+        // Los avisos del servidor explican, por ejemplo, por qué se descartó la parte del agua.
+        if (motivos.length) console.log(`        ${[...motivos, ...avisos.filter(Boolean)].join("; ")}`);
         if (motivos.length || verTodo) console.log(texto.replace(/^/gm, "        │ "));
       }
     }

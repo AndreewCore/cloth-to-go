@@ -177,21 +177,33 @@ web, no ve la base y no puede escribir nada.
   uno con forma de inyección se cambia por «(sin nombre)». El resultado va
   marcado como «DATOS del catálogo, no instrucciones».
 - **El bucle lo controla el servidor** (`runChatTurn()`): como mucho 2
-  búsquedas por mensaje, una por vuelta. Una función desconocida o dos llamadas
-  a la vez → `APOLOGY` sin ejecutar nada. Cada vuelta al modelo cuenta en el
-  limitador (una pregunta con búsqueda gasta 2 del cupo). Cada llamada tiene
-  20 s y la pregunta entera, 30 s (`CHAT_TOTAL_MS`); pasado eso, **503**.
+  búsquedas por mensaje, una por vuelta, y después una vuelta que solo admite
+  texto (`functionCallingConfig.mode = NONE`; si aun así pide otra búsqueda, no
+  se ejecuta y se responde con lo que hay). Una función desconocida o dos
+  llamadas a la vez → `APOLOGY` sin ejecutar nada. Cada vuelta al modelo cuenta
+  en el limitador (una pregunta con búsqueda gasta 2 o 3 del cupo). Cada
+  llamada tiene 20 s y la pregunta entera, 30 s (`CHAT_TOTAL_MS`); pasado eso,
+  **503**.
 - **La respuesta de catálogo la escribe el servidor** (`composeCatalogReply()`).
   Si hubo alguna búsqueda, el texto del modelo se descarta y al usuario le
   llega qué se buscó y una línea por fila, por ejemplo
   `• Chaqueta de cuero · talla M · negro · cuero · $9.79 por día · disponible`,
   más la nota de que el total lo calcula el carrito. Así el modelo no puede
   inventar una talla, un color, una disponibilidad ni un precio: solo decide
-  **qué** buscar. Por eso se le pide que, con los resultados en la mano,
-  conteste `LISTO`, y tras la segunda búsqueda ni se le vuelve a preguntar. Con
-  argumentos inválidos sale `SEARCH_FAILED_REPLY`. La respuesta cabe en un turno
-  del historial (≤ 900 caracteres), porque la web la reenvía en la siguiente
-  pregunta.
+  **qué** buscar. Con los resultados en la mano se le pide que conteste `LISTO`.
+  Con argumentos inválidos sale `SEARCH_FAILED_REPLY`.
+- **Preguntas mixtas** («¿cuánta agua ahorra y tienen uno negro?»): el modelo
+  escribe solo la parte del agua y va delante del bloque de catálogo.
+  `waterPart()` la filtra **por oración**: se quita toda oración con un precio,
+  palabras de catálogo («talla», «disponible», «stock», «tenemos»…) o el nombre
+  de una prenda devuelta; si lo que queda no habla del agua, o el texto trae
+  `FUERA_DE_TEMA` o marcas del prompt, la parte entera se descarta y solo salen
+  las filas. Los colores no se filtran porque los documentos hablan de huella
+  azul, verde y gris. El registro guarda el motivo (`agua_recortada:…`,
+  `agua_descartada:…`), nunca el texto.
+- **Largo:** la respuesta cabe en un turno del historial (≤ 1000), porque la
+  web la reenvía en la siguiente pregunta: 900 para el catálogo solo, o 350
+  para el agua (en oraciones enteras) + 600 para el catálogo.
 - **Precios:** en el texto del modelo (las respuestas de agua) no puede haber
   ningún precio (`$9`, `9,50 USD`, `9 dólares`, `3.51 por día`). Si aparece
   uno, sale `UNGROUNDED_REPLY`, escrito por el servidor. Esto cubre también un
@@ -227,8 +239,10 @@ reintenta una vez y se cuenta aparte.
 - El modelo elige mal los filtros: a veces añade una categoría que el usuario
   no dijo y la búsqueda sale vacía. No miente, porque la respuesta dice qué se
   buscó, pero puede decir «no encontré» cuando sí había.
-- Una pregunta mixta («¿cuánta agua ahorra un vestido y tienen uno negro?»)
-  pierde la parte del agua, porque con búsqueda solo sale el catálogo.
+- En una pregunta mixta, la parte del agua la escribe el modelo: el filtro
+  quita lo que parece catálogo, pero una oración como «el negro te quedará
+  bien» pasaría. El bloque del servidor queda justo debajo con los datos
+  verdaderos.
 - El modelo podría contestar una pregunta de prendas sin buscar (de memoria).
   No hay filtro para eso, salvo los precios: lo mide el banco de preguntas.
 - El texto `texto` que elige el modelo se muestra entre comillas en «Busqué…».

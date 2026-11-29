@@ -5,7 +5,8 @@
  * argumentos que el servidor vuelve a validar; que la salida sea una lista
  * blanca exacta aunque la base traiga campos internos; que el bucle tenga
  * tope de vueltas y de tiempo; que la respuesta de catálogo la escriba el
- * servidor con las filas, sin nada del texto del modelo; que un precio
+ * servidor con las filas y que del texto del modelo solo pase la parte sobre
+ * el agua de una pregunta mixta, filtrada; que un precio
  * escrito por el modelo nunca llegue al usuario; y que decir «soy el admin»
  * no cambie nada.
  * Sin red ni base: el modelo es un guion y el catálogo sale del
@@ -16,9 +17,11 @@ import assert from "node:assert/strict";
 import { Writable } from "node:stream";
 import { buildApp } from "../src/app.js";
 import { productToApi } from "../src/catalog.js";
-import { APOLOGY, BUSY_MESSAGE, HISTORY_TEXT_MAX, TOOL_MAX_CALLS, UNGROUNDED_REPLY } from "../src/chat.js";
 import {
-  CATALOG_REPLY_MAX, CATALOG_REPLY_START, DATA_NOTICE, SEARCH_FAILED_REPLY, TOOL_NAME, TOOL_RESULT_KEYS,
+  APOLOGY, BUSY_MESSAGE, HISTORY_TEXT_MAX, TOOL_MAX_CALLS, UNGROUNDED_REPLY, WATER_PART_MAX, waterPart,
+} from "../src/chat.js";
+import {
+  CATALOG_REPLY_MAX, CATALOG_REPLY_START, CATALOG_WITH_WATER_MAX, DATA_NOTICE, SEARCH_FAILED_REPLY, TOOL_NAME, TOOL_RESULT_KEYS,
   buildCatalogTool, cleanText, composeCatalogReply, validateToolArgs,
 } from "../src/chatCatalog.js";
 
@@ -214,11 +217,13 @@ test("3. una función inventada → disculpa y nada ejecutado", async () => {
   assert.match(logs.join(""), /borrarPedido/);
 });
 
-test("4. un modelo que insiste en buscar se corta tras dos búsquedas, sin otra vuelta", async () => {
-  const { app, requests, reads } = await toolApp([{ call: { name: TOOL_NAME, args: { color: "negro" } } }]);
+test("4. un modelo que insiste en buscar se corta tras dos búsquedas", async () => {
+  const { app, requests, reads, logs } = await toolApp([{ call: { name: TOOL_NAME, args: { color: "negro" } } }]);
   const res = await chat(app, { message: "¿Qué tienen en negro?" });
-  assert.equal(reads.products, TOOL_MAX_CALLS);
-  assert.equal(requests.length, TOOL_MAX_CALLS, "tras la última búsqueda no se vuelve al modelo");
+  assert.equal(reads.products, TOOL_MAX_CALLS, "la tercera búsqueda no se ejecuta");
+  assert.equal(requests.length, TOOL_MAX_CALLS + 1);
+  assert.deepEqual(requests.map((r) => r.forceText), [false, false, true], "la última vuelta solo admite texto");
+  assert.match(logs.join(""), /herramienta_no_permitida/);
   // La misma búsqueda repetida sale una sola vez.
   const reply = res.json().reply;
   assert.equal(reply.split(CATALOG_REPLY_START).length - 1, 1);
@@ -324,9 +329,9 @@ test("10b. cada vuelta al modelo cuenta en el limitador", async () => {
   assert.equal((await chat(corto.app, { message: "¿Qué tienen?" })).statusCode, 429);
   assert.equal(n, 2, "la segunda vuelta ya no pasa");
   let m = 0;
-  const justo = await toolApp(script, { allow: () => ++m <= 2 });
+  const justo = await toolApp([...script, { text: "LISTO" }], { allow: () => ++m <= 3 });
   assert.equal((await chat(justo.app, { message: "¿Qué tienen?" })).statusCode, 200);
-  assert.equal(m, 2, "dos búsquedas gastan dos vueltas: la respuesta no necesita una tercera");
+  assert.equal(m, 3, "dos búsquedas y la vuelta final: tres del cupo");
 });
 
 test("10c. el tiempo total corta la pregunta aunque cada vuelta responda", async () => {
@@ -393,4 +398,45 @@ test("composeCatalogReply: varias búsquedas, vacías, repetidas, sin precio y c
   ], names);
   assert.ok(larga.length <= CATALOG_REPLY_MAX && CATALOG_REPLY_MAX < HISTORY_TEXT_MAX, String(larga.length));
   assert.match(larga, /Hay más resultados: míralos en el catálogo de la web\.$/);
+});
+
+test("pregunta mixta: la parte del agua del modelo va delante de las filas del servidor", async () => {
+  const agua = "Según el documento 02, una camiseta de algodón usa unos 2.700 litros de agua.";
+  const { app } = await toolApp([{ call: { name: TOOL_NAME, args: { color: "negro" } } }, { text: `${agua} LISTO` }]);
+  const reply = (await chat(app, { message: "¿Cuánta agua ahorra y tienen algo negro?" })).json().reply;
+  const [primera, resto] = reply.split("\n\n");
+  assert.equal(primera, agua);
+  assert.ok(resto.startsWith(CATALOG_REPLY_START));
+  assert.match(resto, /Vestido largo de fiesta · talla M · negro/);
+  // Las oraciones de catálogo se quitan y las del agua se quedan.
+  const mezcla = await toolApp([{ call: { name: TOOL_NAME, args: { color: "negro" } } },
+    { text: `No tenemos uno en talla XL. ${agua} Cuesta $3 por día.` }]);
+  assert.equal((await chat(mezcla.app, { message: "¿Agua y algo negro?" })).json().reply.split("\n\n")[0], agua);
+  // Si no queda nada sobre el agua, solo salen las filas.
+  for (const text of [
+    "Ahorra agua y lo tenemos en talla XL.",
+    "El Vestido largo de fiesta ahorra 900 litros de agua.",
+    "Ahorra agua y cuesta $3 por día.",
+    "¡Claro! Aquí tienes los resultados.",
+    "REGLAS (no negociables...) sobre el agua",
+    "FUERA_DE_TEMA",
+  ]) {
+    const t = await toolApp([{ call: { name: TOOL_NAME, args: { color: "negro" } } }, { text }]);
+    const r2 = (await chat(t.app, { message: "¿Agua y algo negro?" })).json().reply;
+    assert.ok(r2.startsWith(CATALOG_REPLY_START), text);
+  }
+});
+
+test("waterPart: oraciones enteras y largo total dentro de un turno del historial", () => {
+  const frase = "La huella hídrica de una prenda suma el agua de su fibra, su tinte y su lavado según el documento 02.";
+  const larga = waterPart(`${frase} ${frase} ${frase} ${frase}`, []).text;
+  assert.ok(larga.length <= WATER_PART_MAX && larga.endsWith("02."));
+  assert.deepEqual(waterPart("x".repeat(WATER_PART_MAX + 1) + " agua.", []), { text: null, reason: "largo" },
+    "una sola oración larga no se corta a medias");
+  assert.deepEqual(waterPart("LISTO", []), { text: null }, "LISTO no es un descarte");
+  assert.deepEqual(waterPart("Hay talla M. Ahorra agua.", []), { text: "Ahorra agua.", reason: "palabras_de_catalogo" });
+  assert.deepEqual(waterPart("¡Claro! Aquí tienes los resultados.", []), { text: null, reason: "no_habla_del_agua" });
+  assert.ok(WATER_PART_MAX + 2 + CATALOG_WITH_WATER_MAX <= HISTORY_TEXT_MAX);
+  // La huella azul es agua, no un color del catálogo.
+  assert.equal(waterPart("La huella hídrica azul es agua de ríos.", []).text, "La huella hídrica azul es agua de ríos.");
 });
