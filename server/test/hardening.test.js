@@ -107,3 +107,17 @@ test("fuera de producción, sin CORS_ORIGINS se sigue permitiendo cualquier orig
   assert.equal(res.statusCode, 200);
   await app.close();
 });
+
+/* ---- Cabeceras de seguridad en toda respuesta (etapa 4·5) ---- */
+
+test("toda respuesta lleva nosniff, no-referrer y X-Frame-Options", async () => {
+  const app = buildApp();
+  await app.ready();
+  for (const url of ["/api/health", "/api/no-existe"]) {
+    const res = await app.inject({ method: "GET", url });
+    assert.equal(res.headers["x-content-type-options"], "nosniff", url);
+    assert.equal(res.headers["referrer-policy"], "no-referrer", url);
+    assert.equal(res.headers["x-frame-options"], "DENY", url);
+  }
+  await app.close();
+});

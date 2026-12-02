@@ -115,6 +115,14 @@ export function buildApp(opts = {}) {
   const app = Fastify({ ajv: AJV_OPTIONS, ...fastifyOpts });
 
   app.register(cors, { origin: corsOrigin() });
+  // Cabeceras de seguridad en toda respuesta. La API solo sirve JSON e
+  // imágenes: que el navegador no adivine otro tipo, que no mande la URL a
+  // terceros y que nadie la meta en un iframe. El panel añade su CSP encima.
+  app.addHook("onSend", async (req, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("X-Frame-Options", "DENY");
+  });
   // Solo las rutas de fotos leen multipart; los límites cortan el archivo
   // antes de leerlo entero (ver photos.js).
   app.register(multipart, { limits: MULTIPART_LIMITS });
