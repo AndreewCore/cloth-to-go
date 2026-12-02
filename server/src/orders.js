@@ -404,19 +404,49 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   // Cambiar el modo de devolución: NO edita la línea anterior, añade el ajuste.
   app.patch("/api/orders/:id/return", { preHandler: requireUser }, async (req) => {
     const id = Number(req.params.id);
-    const order = await findOrderFor(id, req.user);
-    if (order.cancelledAt) throw httpError(409, "El pedido está anulado.");
+    // Ownership antes de abrir la transacción: un pedido ajeno es 404 sin
+    // bloquear nada.
+    await findOrderFor(id, req.user);
 
     const { ret } = req.body ?? {};
     if (!Object.values(RETURN_TO).includes(ret)) {
       throw httpError(400, "Modo de devolución no válido.");
     }
 
+    // Todo lo que sigue va bajo el bloqueo del usuario y relee el pedido: dos
+    // PATCH simultáneos leerían el mismo `ret` viejo y cada uno añadiría su
+    // ajuste, cobrando (o devolviendo) dos veces el mismo cambio.
+    return prisma.$transaction(async (tx) => {
+      await lockUser(tx, req.user.id);
+      const order = await tx.order.findUnique({ where: { id }, include: CON_LINEAS });
+      return changeReturnMode(tx, order, ret, req.body.retAddr);
+    });
+  });
+
+  /**
+   * Aplica el cambio de modo de devolución a un pedido ya bloqueado.
+   *
+   * Se rechaza cuando alguna prenda ya volvió: el modo de devolución ya se
+   * cumplió, y cambiarlo después solo serviría para revertir el cargo del
+   * envío que el negocio ya hizo.
+   * @param {object} tx Transacción Prisma (con `lockUser` ya hecho).
+   * @param {object} order Pedido releído dentro de la transacción, con líneas.
+   * @param {string} ret Modo nuevo (`RETURN_TO`).
+   * @param {string|undefined} retAddrBody Dirección que trae la petición.
+   * @returns {Promise<object>} Pedido actualizado en formato de API.
+   */
+  async function changeReturnMode(tx, order, ret, retAddrBody) {
+    const id = order.id;
+    if (order.cancelledAt) throw httpError(409, "El pedido está anulado.");
+    if (order.items.some((l) => l.receivedAt)) {
+      throw httpError(409, "Las prendas ya se devolvieron: el modo de devolución no se puede cambiar.");
+    }
+
     // La dirección puede venir en la petición o heredarse de la que ya tenía el
     // pedido; se valida la que va a quedar guardada, no la que llegó. Sin esto,
     // pasar a domicilio un pedido que se retiraba en el local dejaba un envío
     // sin dirección: el modo cambia, el cargo se genera y no hay dónde llevarlo.
-    const retAddr = ret === RETURN_TO.HOME ? (req.body.retAddr ?? order.retAddr) : null;
+    const retAddr = ret === RETURN_TO.HOME ? (retAddrBody ?? order.retAddr) : null;
     const errorAddr = validateOrderAddresses({ ret, retAddr });
     if (errorAddr) throw httpError(400, errorAddr);
 
@@ -429,7 +459,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
     // DISCOUNT, sin tocar la anterior.
     if (order.coupon) {
       const rw = rewardById(order.coupon.rewardId);
-      const items = await prisma.item.findMany({
+      const items = await tx.item.findMany({
         where: { id: { in: order.items.map((i) => i.itemId) } },
         include: { product: { include: { materialRef: true } } },
       });
@@ -438,7 +468,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
       if (delta !== 0) lineas.push(discountCharge(delta, order.pay, `Premio revalorado: cambio de devolución`));
     }
 
-    const actualizado = await prisma.order.update({
+    const actualizado = await tx.order.update({
       where: { id },
       data: {
         ret,
@@ -448,7 +478,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
       include: CON_LINEAS,
     });
     return orderToApi(actualizado);
-  });
+  }
 
   // Solo caja: confirmar que el efectivo entró. El cliente nunca puede darse
   // por cobrado a sí mismo, que es la frontera entera de este endpoint.
