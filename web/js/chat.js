@@ -1,9 +1,10 @@
 /* ============================================================
    CLOTH TO GO · web/js/chat.js
-   Asistente informativo sobre la huella hídrica (burbuja flotante).
+   Asistente informativo sobre la huella hídrica y el catálogo (burbuja flotante).
 
-   No sabe nada por sí mismo: el backend responde solo con los documentos
-   de la fundación de la que sale la fórmula del agua (server/src/chat.js).
+   No sabe nada por sí mismo: el backend responde con los documentos de la
+   fundación de la que sale la fórmula del agua y, para las prendas, con una
+   búsqueda de solo lectura en el catálogo público (server/src/chat.js).
    Sin backend, o con el asistente apagado allá, la burbuja no aparece.
 
    Todo lo que llega del servidor se pinta con textContent: aunque una
@@ -15,6 +16,7 @@ const CHAT_SUGGESTIONS = [
   "¿Qué es la huella hídrica?",
   "¿Cuánta agua se usa para hacer una camiseta de algodón?",
   "¿Por qué el algodón gasta más agua que el poliéster?",
+  "¿Tienen vestidos negros talla M?",
 ];
 
 // Solo en memoria: la conversación no se guarda en el navegador ni se asocia
@@ -44,7 +46,7 @@ function renderChatWelcome(){
   const log = document.getElementById("chatLog");
   log.textContent = "";
   addChatBubble("model",
-    "¡Hola! Respondo dudas sobre la huella hídrica de la ropa. ¿Qué te gustaría saber?");
+    "¡Hola! Respondo dudas sobre la huella hídrica de la ropa y sobre las prendas del catálogo. ¿Qué te gustaría saber?");
   const sug = document.createElement("div");
   sug.className = "chat-suggest";
   for(const q of CHAT_SUGGESTIONS){

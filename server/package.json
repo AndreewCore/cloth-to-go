@@ -14,6 +14,7 @@
     "db:reset": "prisma migrate reset --force --skip-seed && node prisma/seed.js",
     "knowledge": "node scripts/extract-knowledge.js",
     "staff:grant": "node scripts/staff-grant.js",
+    "chat:trampas": "node scripts/chat-trampas.js",
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "dependencies": {

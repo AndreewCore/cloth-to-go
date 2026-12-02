@@ -14,7 +14,7 @@ import { createSession, revokeSession } from "./sessions.js";
 import { registerOrderRoutes } from "./orders.js";
 import { registerPointsRoutes } from "./points.js";
 import { registerQuoteRoutes } from "./quote.js";
-import { registerCatalogRoutes } from "./catalog.js";
+import { getTaxonomy, listPublicProducts, registerCatalogRoutes } from "./catalog.js";
 import { registerItemRoutes } from "./items.js";
 import { registerOperationRoutes } from "./operations.js";
 import { registerCatalogAdminRoutes } from "./catalogAdmin.js";
@@ -29,7 +29,9 @@ import { MULTIPART_LIMITS, createUploadLimiter } from "./photos.js";
 import { storageFromEnv } from "./storage.js";
 import { registerImpactRoutes } from "./impact.js";
 import { registerCalendarRoutes } from "./calendar.js";
-import { registerChatRoutes, createGeminiAsk, createChatLimiter, loadKnowledge } from "./chat.js";
+import {
+  registerChatRoutes, createGeminiAsk, createChatLimiter, loadKnowledge, DEFAULT_GEMINI_MODEL,
+} from "./chat.js";
 
 /**
  * Resuelve la política de CORS a partir de CORS_ORIGINS.
@@ -65,6 +67,30 @@ function corsOrigin() {
     .filter(Boolean);
 }
 
+/** Vida del caché del catálogo para el asistente. */
+const CHAT_CATALOG_TTL_MS = 60_000;
+
+/**
+ * Envuelve una lectura en un caché corto: una pregunta al asistente hace hasta
+ * tres vueltas y no hace falta leer la base en cada una. Se guarda la promesa,
+ * así dos preguntas a la vez comparten la lectura; un fallo se descarta para
+ * que la siguiente lo reintente.
+ * @param {() => Promise<unknown>} load
+ * @returns {() => Promise<unknown>}
+ */
+function cached(load) {
+  let entry = null;
+  return () => {
+    if (entry && Date.now() < entry.until) return entry.promise;
+    const current = { promise: load(), until: Date.now() + CHAT_CATALOG_TTL_MS };
+    entry = current;
+    current.promise.catch(() => {
+      if (entry === current) entry = null;
+    });
+    return current.promise;
+  };
+}
+
 /**
  * Crea y configura la app.
  *
@@ -74,7 +100,7 @@ function corsOrigin() {
  * @param {object} [opts] Opciones de Fastify (p. ej. logger).
  * @param {(idToken: string) => Promise<object>} [opts.verifyGoogleToken]
  *   Verificador de ID tokens; por defecto se crea contra GOOGLE_CLIENT_ID.
- * @param {{ask?: Function|null, knowledge?: string, allow?: Function}} [opts.chat]
+ * @param {{ask?: Function|null, knowledge?: string, allow?: Function, catalog?: object|null}} [opts.chat]
  *   Piezas del asistente; los tests las reemplazan para no llamar a Gemini.
  * @param {object} [opts.storage] Almacenamiento de fotos; por defecto según el
  *   entorno (disco o Supabase). Las pruebas pasan uno en una carpeta temporal.
@@ -208,14 +234,7 @@ export function buildApp(opts = {}) {
       : process.env.GEMINI_API_KEY
         ? createGeminiAsk({
             apiKey: process.env.GEMINI_API_KEY,
-            // Versión fija y no el alias `gemini-flash-lite-latest`: en
-            // noviembre de 2026 el alias pasó a un modelo saturado que tardaba
-            // 30–60 s y el servidor cortaba a los 20 s. 3.1 Flash Lite responde
-            // en ~2 s con los documentos completos. Lite porque contestar desde
-            // unos documentos no necesita más. Si Google lo retira (como hizo
-            // con gemini-2.5-flash para cuentas nuevas), se cambia con
-            // GEMINI_MODEL en Render, sin tocar código.
-            model: process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite",
+            model: process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
           })
         : null,
     knowledge: chat.knowledge ?? loadKnowledge(),
@@ -223,6 +242,11 @@ export function buildApp(opts = {}) {
       perMinute: Number(process.env.CHAT_PER_MINUTE) || 8,
       perDay: Number(process.env.CHAT_PER_DAY) || 1000,
     }),
+    // La herramienta lee el mismo catálogo público que `GET /api/products`.
+    catalog: "catalog" in chat
+      ? chat.catalog
+      : { taxonomy: cached(() => getTaxonomy()), products: cached(() => listPublicProducts()) },
+    totalMs: chat.totalMs,
   });
 
   return app;
