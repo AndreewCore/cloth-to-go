@@ -83,6 +83,12 @@ test("el override tampoco exime de las reglas del navegador", () => {
   assert.deepEqual({ ...a.backend }, { enabled: false, reason: "mixed" });
 });
 
+test("en el sitio publicado el override se ignora: el token no viaja a otro origen", () => {
+  const { app: a } = at("https://andreewcore.github.io/cloth-to-go/", { [OVERRIDE_KEY]: "https://atacante.test" });
+  assert.equal(a.backend.enabled, true);
+  assert.equal(a.backend.base, "https://cloth-to-go-api.onrender.com");
+});
+
 test("sin override no se altera la resolución normal", () => {
   const { app: a } = at("http://localhost:8000/");
   assert.equal(a.backend.base, a.backendForHost());

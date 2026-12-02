@@ -3,6 +3,13 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<!-- CSP del sitio. Sin 'unsafe-inline' en scripts: un texto que se cuele en el
+     HTML no se ejecuta aunque falle el escapado (por eso las plantillas no
+     llevan manejadores en línea: ver handleImageFallback en js/data.js). Los estilos en
+     línea sí se admiten: hay style="…" en las plantillas y no ejecutan nada.
+     Orígenes: Google Identity, la API (Render en producción, :3000 en local),
+     las fotos de Supabase Storage y los avatares de Google. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://cloth-to-go-api.onrender.com http://*:3000; img-src 'self' data: blob: https://*.supabase.co https://*.googleusercontent.com https://cloth-to-go-api.onrender.com http://*:3000; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
 <title>CLOTH TO GO · Alquiler de ropa por día</title>
 <link rel="stylesheet" href="css/web.css" />
 </head>

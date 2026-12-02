@@ -282,7 +282,7 @@ function renderSession(){
   const inicial = escapeHTML(nombre.trim().charAt(0).toUpperCase() || "?");
   const foto = profile.picture
     ? `<img src="${escapeHTML(profile.picture)}" alt="" referrerpolicy="no-referrer"
-            onerror="this.remove()">`
+            data-fallback="remove">`
     : "";
   box.innerHTML = `
     <button class="avatar-btn" data-action="toggleUserMenu"

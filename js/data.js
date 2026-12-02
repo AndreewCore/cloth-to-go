@@ -693,7 +693,8 @@ function productImages(p){
 function coverImage(p){ return productImages(p)[0]; }
 
 // HTML de una imagen con placeholder de respaldo.
-// Si la imagen no carga (onerror), se oculta y queda visible el placeholder.
+// Si la imagen no carga, se oculta (`data-fallback="hide"`, ver
+// `handleImageFallback`) y queda visible el placeholder.
 // `src` permite pintar una foto concreta de la galería; por defecto, la portada.
 function imgPlaceholder(p, src){
   const ruta = src === undefined ? coverImage(p) : src;
@@ -706,5 +707,22 @@ function imgPlaceholder(p, src){
       <span class="ph-txt">${escapeHTML(p.name)}</span>
     </span>
     <img src="${escapeHTML(ruta)}" alt="${escapeHTML(p.name)}" loading="lazy"
-         onerror="this.style.display='none'">`;
+         data-fallback="hide">`;
 }
+
+/**
+ * Qué hacer con una imagen que no cargó, según su `data-fallback`: `hide` la
+ * oculta (queda el placeholder de detrás), `remove` la quita del todo.
+ *
+ * Sustituye a los `onerror="…"` en línea, que son script en el HTML y que una
+ * CSP sin `'unsafe-inline'` bloquearía. El evento `error` de una imagen no
+ * burbujea, así que se escucha en fase de captura sobre el documento.
+ * @param {Event} e Evento `error`.
+ */
+function handleImageFallback(e){
+  const img = e.target;
+  if (!img || img.tagName !== "IMG") return;
+  if (img.dataset.fallback === "hide") img.style.display = "none";
+  else if (img.dataset.fallback === "remove") img.remove();
+}
+if (typeof document !== "undefined") document.addEventListener("error", handleImageFallback, true);

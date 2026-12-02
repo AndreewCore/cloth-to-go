@@ -3,6 +3,13 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<!-- CSP de la app. Más abierta que la de la web por Google Maps: sin nonces
+     (GitHub Pages es estático) Google exige 'unsafe-inline' y 'unsafe-eval' en
+     script-src y sus dominios (ver su guía «Content Security Policy» de la
+     Maps JavaScript API). Aun así cierra plugins, <base>, formularios a otro
+     sitio y adónde se conecta o de dónde salen las imágenes. La app nativa de
+     la fase 8 la reemplaza. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com/gsi/client https://*.googleapis.com https://*.gstatic.com *.google.com https://*.ggpht.com *.googleusercontent.com blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-src https://accounts.google.com/gsi/ *.google.com; connect-src 'self' https://accounts.google.com/gsi/ https://cloth-to-go-api.onrender.com http://*:3000 https://*.googleapis.com *.google.com https://*.gstatic.com data: blob:; img-src 'self' data: blob: https://*.supabase.co https://*.googleusercontent.com https://cloth-to-go-api.onrender.com http://*:3000 https://*.googleapis.com https://*.gstatic.com *.google.com; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'" />
 <title>CLOTH TO GO · Alquiler de Ropa</title>
 <link rel="stylesheet" href="css/base.css" />
 <link rel="stylesheet" href="css/components.css" />

@@ -50,6 +50,10 @@ function isProductionHost() {
  * @returns {{ok: true, base: string}|{ok: false}|null} null si no hay override.
  */
 function readApiOverride() {
+  // En el sitio publicado no se obedece: un valor plantado en localStorage
+  // (una extensión, un descuido en una máquina compartida) mandaría el token
+  // de sesión a otro origen en cada petición.
+  if (isProductionHost()) return null;
   let raw;
   try {
     // Leer localStorage lanza si el almacenamiento está bloqueado (Safari en
