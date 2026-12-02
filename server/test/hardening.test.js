@@ -82,14 +82,14 @@ test("el 401 de auth sigue explicando el motivo al cliente", async () => {
 /* ---- #18: CORS_ORIGINS es obligatoria en producción ---- */
 
 test("con NODE_ENV=production y sin CORS_ORIGINS, la app no arranca", () => {
-  withEnv({ NODE_ENV: "production", CORS_ORIGINS: undefined }, () => {
+  withEnv({ NODE_ENV: "production", CORS_ORIGINS: undefined, MEDIA_SIGNING_SECRET: "prueba" }, () => {
     assert.throws(() => buildApp(), /CORS_ORIGINS es obligatoria/);
   });
 });
 
 test("con NODE_ENV=production y CORS_ORIGINS definida, la app arranca", async () => {
   const app = withEnv(
-    { NODE_ENV: "production", CORS_ORIGINS: "https://andreewcore.github.io" },
+    { NODE_ENV: "production", CORS_ORIGINS: "https://andreewcore.github.io", MEDIA_SIGNING_SECRET: "prueba" },
     () => buildApp()
   );
   await app.ready();
@@ -120,4 +120,13 @@ test("toda respuesta lleva nosniff, no-referrer y X-Frame-Options", async () => 
     assert.equal(res.headers["x-frame-options"], "DENY", url);
   }
   await app.close();
+});
+
+test("en producción con fotos en disco, sin MEDIA_SIGNING_SECRET no se arranca", async () => {
+  const { storageFromEnv } = await import("../src/storage.js");
+  const silencio = { warn() {} };
+  const base = { NODE_ENV: "production", MEDIA_DIR: "/tmp/ctg-no-se-usa" };
+  assert.throws(() => storageFromEnv(base, silencio), /MEDIA_SIGNING_SECRET/);
+  assert.doesNotThrow(() => storageFromEnv({ ...base, MEDIA_SIGNING_SECRET: "x".repeat(32) }, silencio));
+  assert.doesNotThrow(() => storageFromEnv({ MEDIA_DIR: "/tmp/ctg-no-se-usa" }, silencio), "en desarrollo sigue opcional");
 });
