@@ -29,6 +29,7 @@ import { MULTIPART_LIMITS, createUploadLimiter } from "./photos.js";
 import { storageFromEnv } from "./storage.js";
 import { registerImpactRoutes } from "./impact.js";
 import { registerCalendarRoutes } from "./calendar.js";
+import { AJV_OPTIONS, bodySchema, S, validationMessage } from "./http.js";
 import {
   registerChatRoutes, createGeminiAsk, createChatLimiter, loadKnowledge, DEFAULT_GEMINI_MODEL,
 } from "./chat.js";
@@ -111,7 +112,7 @@ function cached(load) {
  */
 export function buildApp(opts = {}) {
   const { verifyGoogleToken, chat = {}, storage = storageFromEnv(), allowUpload, mailer = mailerFromEnv(), ...fastifyOpts } = opts;
-  const app = Fastify(fastifyOpts);
+  const app = Fastify({ ajv: AJV_OPTIONS, ...fastifyOpts });
 
   app.register(cors, { origin: corsOrigin() });
   // Solo las rutas de fotos leen multipart; los límites cortan el archivo
@@ -124,6 +125,9 @@ export function buildApp(opts = {}) {
   // sondee la API. El detalle se registra completo del lado del servidor, que
   // es donde sirve para depurar.
   app.setErrorHandler((err, request, reply) => {
+    // Un cuerpo que no cumple el esquema de la ruta: 400 con un motivo en
+    // español, sin los nombres internos que trae el mensaje de Ajv.
+    if (err.validation) return reply.code(400).send({ error: validationMessage(err.validation) });
     const status = err.statusCode ?? 500;
     if (status >= 500) {
       request.log.error({ err }, "Error interno no controlado");
@@ -146,7 +150,8 @@ export function buildApp(opts = {}) {
   // Verifica el ID token de Google en el servidor (el frontend solo lo
   // decodifica, sin comprobar firma) y registra/actualiza al usuario.
   // Éxito → { user }; token inválido/ausente → 401 sin detalle interno.
-  app.post("/api/auth/google", async (req, reply) => {
+  // Un ID token de Google ronda 1–2 KB; 4096 deja margen sin abrir la puerta.
+  app.post("/api/auth/google", bodySchema({ credential: S.str(4096) }), async (req, reply) => {
     const credential = req.body?.credential;
     if (!credential) {
       return reply.code(401).send({ error: "Falta el credential de Google." });

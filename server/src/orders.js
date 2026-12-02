@@ -39,6 +39,7 @@ import { countsForRewards, isDelivered, lockUser, revokeOrderRewards, settleRewa
 import { createNotice, deliverNotice, depositText, noShowText } from "./notices.js";
 import { RETENTION_CASES, retainedCents, retentionPercent } from "./retention.js";
 import { disabledMailer } from "./mail.js";
+import { bodySchema, S } from "./http.js";
 
 /** Formato de fecha que acepta la API: día de calendario, sin hora ni zona. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -303,7 +304,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   });
 
   // Crear pedido: el servidor calcula TODOS los importes desde el catálogo.
-  app.post("/api/orders", { preHandler: requireUser }, async (req, reply) => {
+  app.post("/api/orders", { preHandler: requireUser, ...bodySchema({ items: S.ids(50), start: S.date, end: S.date, delivery: S.str(20), ret: S.str(20), shipAddr: S.str(1000), retAddr: S.str(1000), pay: S.str(20), couponId: S.idOrNull }) }, async (req, reply) => {
     // Un cliente no puede ser trabajador (§2.1): la cuenta del personal no
     // alquila. Así ninguna acción de caja recae nunca sobre un pedido propio.
     if (isStaff(req.user)) {
@@ -402,7 +403,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   });
 
   // Cambiar el modo de devolución: NO edita la línea anterior, añade el ajuste.
-  app.patch("/api/orders/:id/return", { preHandler: requireUser }, async (req) => {
+  app.patch("/api/orders/:id/return", { preHandler: requireUser, ...bodySchema({ ret: S.str(20), retAddr: S.strOrNull(1000) }) }, async (req) => {
     const id = Number(req.params.id);
     // Ownership antes de abrir la transacción: un pedido ajeno es 404 sin
     // bloquear nada.
@@ -482,7 +483,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
 
   // Solo caja: confirmar que el efectivo entró. El cliente nunca puede darse
   // por cobrado a sí mismo, que es la frontera entera de este endpoint.
-  app.post("/api/orders/:id/settle", { preHandler: requireCaja }, async (req) => {
+  app.post("/api/orders/:id/settle", { preHandler: requireCaja, ...bodySchema({ note: S.note }) }, async (req) => {
     const id = Number(req.params.id);
     const order = await findOrderFor(id, req.user, true);
     if (order.cancelledAt) throw httpError(409, "El pedido está anulado.");
@@ -499,7 +500,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   // (`cases`, Caja) o por un porcentaje fuera de ella (`percent`, solo
   // Administración). Toda retención exige una observación: es lo que se le
   // enseña al cliente que reclama.
-  app.post("/api/orders/:id/deposit-release", { preHandler: requireCaja }, async (req) => {
+  app.post("/api/orders/:id/deposit-release", { preHandler: requireCaja, ...bodySchema({ note: S.note, cases: S.strs(20, 40), percent: S.num }) }, async (req) => {
     const id = Number(req.params.id);
     const order = await findOrderFor(id, req.user, true);
     if (order.cancelledAt) throw httpError(409, "El pedido está anulado.");
@@ -561,7 +562,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   });
 
   // Anular: revierte los cargos con líneas espejo y marca la fecha.
-  app.post("/api/orders/:id/cancel", { preHandler: requireUser }, async (req) => {
+  app.post("/api/orders/:id/cancel", { preHandler: requireUser, ...bodySchema({ note: S.note, reason: S.str(20) }) }, async (req) => {
     const id = Number(req.params.id);
     // Anular un pedido ajeno es de Administración (§2.1), no de cualquier
     // capacidad: es la frontera de las decisiones que hay que poder explicar.

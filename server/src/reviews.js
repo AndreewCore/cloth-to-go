@@ -118,6 +118,9 @@ export function registerReviewRoutes(app, { requireUser, optionalUser }, { stora
       where: { userId: req.user.id },
       orderBy: { createdAt: "desc" },
       include: { user: { select: { name: true } } },
+      // Una reseña por prenda de pedido entregado: 500 es más de lo que una
+      // cuenta real junta, y evita que una cuenta abusiva pese en cada sesión.
+      take: 500,
     });
     return Promise.all(rs.map((r) => toApi(r, requestOrigin(req), { own: true })));
   });

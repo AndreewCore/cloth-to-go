@@ -21,6 +21,7 @@ import { ACTIVITY, logActivity } from "./logs.js";
 import { SHIPPING_FEE, VOLUME_DISCOUNT_MAX } from "./pricing.js";
 import { REVIEW_REASONS } from "./moderation.js";
 import { retentionCasesForApi } from "./retention.js";
+import { bodySchema, S } from "./http.js";
 
 /** Cuánto calendario se sirve hacia delante: el checkout no reserva más lejos. */
 const HORIZONTE_DIAS = 400;
@@ -180,7 +181,7 @@ export function registerCalendarRoutes(app, { requireCapability } = {}) {
   });
 
   // Horario de los siete días de una vez.
-  app.put("/api/admin/hours", { preHandler: admin }, async (req) => {
+  app.put("/api/admin/hours", { preHandler: admin, ...bodySchema({ hours: { type: "array", maxItems: 7, items: { type: "object", additionalProperties: false, properties: { weekday: S.num, open: S.strOrNull(5), close: S.strOrNull(5) } } } }) }, async (req) => {
     const lista = req.body?.hours;
     if (!Array.isArray(lista) || lista.length !== 7) throw httpError(400, "Envía el horario de los siete días.");
     const vistos = new Set();
@@ -211,7 +212,7 @@ export function registerCalendarRoutes(app, { requireCapability } = {}) {
 
   // Alta de un feriado o cierre puntual. Devuelve los pedidos que caen ese día
   // para avisarles: sus fechas no se mueven solas.
-  app.post("/api/admin/holidays", { preHandler: admin }, async (req, reply) => {
+  app.post("/api/admin/holidays", { preHandler: admin, ...bodySchema({ date: S.date, name: S.str(200) }) }, async (req, reply) => {
     const date = parseFutureDate(req.body?.date);
     const name = parseHolidayName(req.body?.name);
     const dia = new Date(`${date}T00:00:00Z`);
@@ -224,7 +225,7 @@ export function registerCalendarRoutes(app, { requireCapability } = {}) {
   });
 
   // Cambiar el motivo de un cierre (no la fecha: eso es quitar uno y poner otro).
-  app.patch("/api/admin/holidays/:date", { preHandler: admin }, async (req) => {
+  app.patch("/api/admin/holidays/:date", { preHandler: admin, ...bodySchema({ name: S.str(200) }) }, async (req) => {
     const date = parseFutureDate(req.params.date);
     const name = parseHolidayName(req.body?.name);
     const dia = new Date(`${date}T00:00:00Z`);

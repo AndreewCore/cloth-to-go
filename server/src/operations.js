@@ -22,6 +22,7 @@ import { requestOrigin } from "./storage.js";
 import { parseFilters, readActivity } from "./activity.js";
 import { createNotice, deliverNotice, deliveredText, rescheduledText, returnedText } from "./notices.js";
 import { disabledMailer } from "./mail.js";
+import { bodySchema, S as T } from "./http.js";
 
 const S = ITEM_STATUS;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -375,7 +376,7 @@ export function registerOperationRoutes(app, { requireUser, requireCapability },
   // mismos días, así que el precio no cambia (no se toca ninguna línea). Si la
   // devolución nueva cae en un día cerrado se pasa al siguiente hábil, a
   // favor del cliente.
-  app.post("/api/orders/:id/reschedule", { preHandler: mostrador }, async (req) => {
+  app.post("/api/orders/:id/reschedule", { preHandler: mostrador, ...bodySchema({ start: T.date }) }, async (req) => {
     const id = routeId(req.params.id, "Pedido");
     const start = req.body?.start;
     if (typeof start !== "string" || !ISO_DATE.test(start) || Number.isNaN(Date.parse(start))) {
@@ -445,7 +446,7 @@ export function registerOperationRoutes(app, { requireUser, requireCapability },
   // desde aquí el cliente ya no anula y gana sus puntos y litros. Si quien
   // entrega es también Caja, puede confirmar en el mismo acto el cobro en
   // efectivo.
-  app.post("/api/orders/:id/deliver", { preHandler: mostrador }, async (req) => {
+  app.post("/api/orders/:id/deliver", { preHandler: mostrador, ...bodySchema({ deliveredOn: T.date, items: T.ids(50), settle: T.bool, note: T.note }) }, async (req) => {
     const id = routeId(req.params.id, "Pedido");
     const datos = parseDelivery(req.body, todayISO());
     if (datos.settle && !hasCapability(req.user, CAPABILITY.CAJA)) {
@@ -591,7 +592,7 @@ export function registerOperationRoutes(app, { requireUser, requireCapability },
   // cobra los días extra si se pasó de la fecha límite y lleva cada prenda a
   // lavado o a desperfecto. Todo en una transacción: una prenda recibida
   // nunca queda «En alquiler» esperando a que alguien se acuerde de lavarla.
-  app.post("/api/orders/:id/receive", { preHandler: mostrador }, async (req) => {
+  app.post("/api/orders/:id/receive", { preHandler: mostrador, ...bodySchema({ returnedOn: T.date, note: T.note, items: { type: "array", maxItems: 50, items: { type: "object" } } }) }, async (req) => {
     const id = routeId(req.params.id, "Pedido");
     const hoy = todayISO();
     const datos = parseReceipt(req.body, hoy);

@@ -206,10 +206,11 @@ test("el cupón de otra cuenta no se puede usar", async () => {
   assert.equal((await pedir({ couponId: ajeno.id })).statusCode, 409);
 });
 
-test("un importe o descuento en el cuerpo se ignora", async () => {
+test("un importe o descuento en el cuerpo se rechaza, no se aplica", async () => {
   const res = await pedir({ discount: 999, discountCents: 99900, total: 1 });
-  assert.equal(res.statusCode, 201);
-  assert.equal(res.json().discountCents, 0);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.json().error, /Campo no admitido/);
+  assert.equal((await pedir()).json().discountCents, 0, "sin cupón no hay descuento");
 });
 
 test("cambiar la devolución revalora un premio de envío con una línea nueva", async () => {

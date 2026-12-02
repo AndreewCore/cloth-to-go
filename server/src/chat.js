@@ -23,6 +23,7 @@ import {
   CATALOG_REPLY_MAX, CATALOG_WITH_WATER_MAX, DATA_NOTICE, TOOL_ERROR, TOOL_NAME,
   buildCatalogTool, composeCatalogReply, searchCatalog, validateToolArgs,
 } from "./chatCatalog.js";
+import { bodySchema, S } from "./http.js";
 
 export { looksLikeInjection };
 
@@ -498,7 +499,7 @@ export function registerChatRoutes(app, { ask, knowledge, allow, catalog = null,
     return { enabled: enabled(), foundation: CHAT_FOUNDATION };
   });
 
-  app.post("/api/chat", async (req, reply) => {
+  app.post("/api/chat", bodySchema({ message: S.str(2000), history: { type: "array", maxItems: 50 } }), async (req, reply) => {
     await ready;
     if (!enabled()) return reply.code(503).send({ error: "El asistente no está disponible." });
 
