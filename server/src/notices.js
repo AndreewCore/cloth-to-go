@@ -9,7 +9,7 @@
  */
 import prisma from "./db.js";
 import { httpError } from "./auth.js";
-import { bodySchema, S } from "./http.js";
+import { bodySchema, S, RATE } from "./http.js";
 
 const LIST_LIMIT = 50;
 
@@ -157,7 +157,7 @@ export function registerNoticeRoutes(app, { requireUser }) {
 
   // Sin `ids` marca todos. Solo toca los del propio cliente: un id ajeno no
   // cambia nada, y la respuesta no dice si existía.
-  app.post("/api/me/notices/read", { preHandler: requireUser, ...bodySchema({ ids: S.ids(200) }) }, async (req) => {
+  app.post("/api/me/notices/read", { ...RATE.write, preHandler: requireUser, ...bodySchema({ ids: S.ids(200) }) }, async (req) => {
     const ids = req.body?.ids;
     if (ids !== undefined && (!Array.isArray(ids) || ids.length > 200 || !ids.every((x) => Number.isInteger(x) && x > 0))) {
       throw httpError(400, "Lista de avisos no válida.");

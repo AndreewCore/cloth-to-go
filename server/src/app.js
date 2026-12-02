@@ -29,7 +29,7 @@ import { MULTIPART_LIMITS, createUploadLimiter } from "./photos.js";
 import { storageFromEnv } from "./storage.js";
 import { registerImpactRoutes } from "./impact.js";
 import { registerCalendarRoutes } from "./calendar.js";
-import { AJV_OPTIONS, bodySchema, S, validationMessage } from "./http.js";
+import { AJV_OPTIONS, bodySchema, RATE, S, validationMessage } from "./http.js";
 import {
   registerChatRoutes, createGeminiAsk, createChatLimiter, loadKnowledge, DEFAULT_GEMINI_MODEL,
 } from "./chat.js";
@@ -151,7 +151,7 @@ export function buildApp(opts = {}) {
   // decodifica, sin comprobar firma) y registra/actualiza al usuario.
   // Éxito → { user }; token inválido/ausente → 401 sin detalle interno.
   // Un ID token de Google ronda 1–2 KB; 4096 deja margen sin abrir la puerta.
-  app.post("/api/auth/google", bodySchema({ credential: S.str(4096) }), async (req, reply) => {
+  app.post("/api/auth/google", { ...RATE.login, ...bodySchema({ credential: S.str(4096) }) }, async (req, reply) => {
     const credential = req.body?.credential;
     if (!credential) {
       return reply.code(401).send({ error: "Falta el credential de Google." });
@@ -246,6 +246,7 @@ export function buildApp(opts = {}) {
     allow: chat.allow ?? createChatLimiter({
       perMinute: Number(process.env.CHAT_PER_MINUTE) || 8,
       perDay: Number(process.env.CHAT_PER_DAY) || 1000,
+      perIpDay: Number(process.env.CHAT_PER_IP_DAY) || 100,
     }),
     // La herramienta lee el mismo catálogo público que `GET /api/products`.
     catalog: "catalog" in chat

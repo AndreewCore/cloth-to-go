@@ -18,6 +18,7 @@ import { routeId } from "./catalog.js";
 import { countsForRewards } from "./points.js";
 import { readPhotoUpload } from "./photos.js";
 import { BUCKET, newKey, requestOrigin } from "./storage.js";
+import { RATE } from "./http.js";
 
 const TEXT_MAX = 500;
 
@@ -126,7 +127,7 @@ export function registerReviewRoutes(app, { requireUser, optionalUser }, { stora
   });
 
   // Alta de una reseña (multipart: campos y, opcional, una foto).
-  app.post("/api/reviews", { preHandler: requireUser }, async (req, reply) => {
+  app.post("/api/reviews", { ...RATE.write, preHandler: requireUser }, async (req, reply) => {
     if (!allowUpload(req.user.id)) throw httpError(429, "Demasiadas reseñas seguidas. Espera un minuto.");
     const { fields, photos } = await readPhotoUpload(req, { optional: true, maxFiles: 1 });
     const datos = parseReview(fields);

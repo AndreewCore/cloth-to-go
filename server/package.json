@@ -15,7 +15,7 @@
     "knowledge": "node scripts/extract-knowledge.js",
     "staff:grant": "node scripts/staff-grant.js",
     "chat:trampas": "node scripts/chat-trampas.js",
-    "test": "node --test --test-concurrency=1 test/*.test.js"
+    "test": "RATE_LOGIN_PER_MINUTE=100000 RATE_QUOTE_PER_MINUTE=100000 RATE_WRITE_PER_MINUTE=100000 node --test --test-concurrency=1 test/*.test.js"
   },
   "dependencies": {
     "@fastify/cors": "^10.1.0",
