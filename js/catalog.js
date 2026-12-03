@@ -264,8 +264,9 @@ function renderGrid(){
   grid.innerHTML = list.map(p => {
     const avail = unitsAvailable(p);
     // Alquilada ≠ "en tu carrito": la del carrito sigue siendo tuya y se pinta
-    // normal, solo la que está fuera se apaga.
-    const fuera = isRented(p.id);
+    // normal, solo la que está fuera se apaga. Fuera también es la que no
+    // tiene ejemplar libre en el servidor (alquilada por otra persona…).
+    const fuera = isRented(p.id) || noFreeItem(p);
     const btn = inCart(p.id)
       ? `<button class="add-btn in-cart" data-add="${p.id}">${icon("check", { size: 14 })} En carrito</button>`
       : avail > 0
@@ -312,6 +313,7 @@ function renderGrid(){
 function addToCart(id, origin){
   if(inCart(id)){ toast("Ya está en tu carrito"); return; }
   if(isRented(id)){ toast("Ya la tienes alquilada"); renderGrid(); return; }
+  if(noFreeItem(productById(id))){ toast("Esta prenda no está disponible por ahora"); renderGrid(); return; }
   cart.push({ id });
   // Una prenda que vuelve del lavado puede retrasar el primer día de retiro.
   snapRentalDates(false);
@@ -567,7 +569,7 @@ function renderDetail(){
       ? pickItem(p)?.availableFrom
         ? `${icon("checkCircle", { size: 15 })} Vuelve del lavado · se retira desde el ${fmtDate(pickItem(p).availableFrom)}`
         : `${icon("checkCircle", { size: 15 })} Disponible · ${p.disponibles} unidad${p.disponibles===1?'':'es'} (prenda única)`
-      : isRented(p.id)
+      : isRented(p.id) || noFreeItem(p)
         ? `${icon("ban", { size: 15 })} No disponible por el momento`
         : `${icon("ban", { size: 15 })} Ya está en tu carrito (prenda única)`}</p>
     ${reviewsHTML(p)}`;
@@ -580,6 +582,8 @@ function renderDetail(){
       : `Ver mis pedidos ${icon("arrowRight", { size: 16 })}`}</button>`;
   } else if(inCart(p.id)){
     foot.innerHTML = `<button class="pay-btn" data-action="goCart">Ver carrito ${icon("arrowRight", { size: 16 })}</button>`;
+  } else if(noFreeItem(p)){
+    foot.innerHTML = `<button class="pay-btn" disabled>No disponible por ahora</button>`;
   } else {
     foot.innerHTML = `<button class="pay-btn" data-action="addDetail">Agregar al carrito · desde ${money(catalogPrice(p, 1))}</button>`;
   }

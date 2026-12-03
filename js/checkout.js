@@ -201,13 +201,16 @@ function renderCart(){
   const days = rentalDays();
   sheetBody.innerHTML = dateBoxHTML() + cart.map(c=>{
     const p = productOrStub(c.id);
+    const fuera = noFreeItem(p);
     return `
-      <div class="cart-item">
+      <div class="cart-item${fuera ? " ci-off" : ""}">
         <div class="ci-thumb">${imgPlaceholder(p)}</div>
         <div class="ci-info">
           <div class="ci-name">${escapeHTML(p.name)}</div>
           <div class="ci-quality">${qualityMeter(p.stars)} <span style="color:var(--muted)">${conditionLabel(p.stars)} · Talla ${escapeHTML(p.size)}</span></div>
-          <div class="ci-meta">${days} ${days===1?'día':'días'} · ${money(perDay(cartItemPrice(p), days))}/día · depósito ${money(catalogDeposit(p))}</div>
+          ${fuera
+            ? `<div class="ci-meta ci-unavailable">${icon("ban", { size: 12 })} Ya no está disponible · quítala para continuar</div>`
+            : `<div class="ci-meta">${days} ${days===1?'día':'días'} · ${money(perDay(cartItemPrice(p), days))}/día · depósito ${money(catalogDeposit(p))}</div>`}
         </div>
         <div>
           <div class="ci-price">${money(cartItemPrice(p))}</div>
@@ -235,7 +238,11 @@ function renderCart(){
           también se fue, porque no informaba de este carrito sino del modelo. */""}
     ${savings > 0 ? `<p class="summary-note"><b>¡Ahorras $${savings.toFixed(2)} por alquilar varias prendas a la vez!</b></p>` : ""}`;
 
-  sheetFoot.innerHTML = `<button class="pay-btn" data-action="toCheckout">Continuar a entrega ${icon("arrowRight", { size: 16 })}</button>`;
+  // Con una prenda sin ejemplar libre no hay cotización posible (`cartItemIds`
+  // da null): el botón dice qué falta en vez de llevar a un pago con "—".
+  sheetFoot.innerHTML = unavailableCartItems().length
+    ? `<button class="pay-btn" disabled>Quita las prendas no disponibles</button>`
+    : `<button class="pay-btn" data-action="toCheckout">Continuar a entrega ${icon("arrowRight", { size: 16 })}</button>`;
 }
 
 function removeItem(id){
@@ -465,6 +472,7 @@ function renderPayment(){
   let label = 'Confirmar pedido';
   if(!payMethod)                label = 'Elige un método de pago';
   else if(isCard && !paymentValid()) label = 'Completa los datos de la tarjeta';
+  else if(unavailableCartItems().length) label = 'Una prenda ya no está disponible: quítala del carrito';
   else if(!quoteReady())        label = 'Calculando el precio…';
 
   sheetFoot.innerHTML = `<button class="pay-btn" data-action="confirmOrder" ${valid?'':'disabled'}>${label}</button>`;

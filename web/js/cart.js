@@ -33,6 +33,7 @@ function addToCart(id){
   if(!p) return;
   if(isRented(id)){ toast("Esa prenda está alquilada ahora mismo"); return; }
   if(inCart(id)){ toast("Ya está en tu carrito"); return; }
+  if(noFreeItem(p)){ toast("Esa prenda no está disponible por ahora"); renderGrid(); return; }
   cart.push({ id });
   persistCart();
   // Una prenda que vuelve del lavado puede retrasar el primer día de retiro.
@@ -125,7 +126,9 @@ function cartLineHTML(p){
       <div class="l-body">
         <b>${escapeHTML(p.name)}</b>
         <div class="meta">Talla ${escapeHTML(p.size)} · ${escapeHTML(materialLabel(p.material))}</div>
-        <div class="meta">Depósito ${money(catalogDeposit(p))} (se devuelve)</div>
+        ${noFreeItem(p)
+          ? `<div class="meta unavailable">Ya no está disponible · quítala para continuar</div>`
+          : `<div class="meta">Depósito ${money(catalogDeposit(p))} (se devuelve)</div>`}
       </div>
       <div>
         <div class="l-price">${money(cartItemPrice(p))}</div>
@@ -199,6 +202,12 @@ function renderCart(){
     <p class="note">El envío o retiro a domicilio ($${SHIPPING_FEE.toFixed(2)} cada uno) se suma
       al elegir cómo recibes y devuelves las prendas. El depósito se te devuelve al entregarlas.</p>`;
 
+  // Con una prenda sin ejemplar libre no hay cotización posible (`cartItemIds`
+  // da null): se dice qué falta en vez de abrir un checkout con "—".
+  if(unavailableCartItems().length){
+    foot.innerHTML = `<button class="cta-btn" disabled>Quita las prendas no disponibles</button>`;
+    return;
+  }
   foot.innerHTML = `
     <button class="cta-btn" data-action="checkout">
       ${webUser ? "Continuar con el alquiler" : "Iniciar sesión y alquilar"}
@@ -217,6 +226,7 @@ function renderCart(){
  */
 function startCheckout(){
   if(!cart.length){ toast("Tu carrito está vacío"); return; }
+  if(unavailableCartItems().length){ toast("Alguna prenda del carrito ya no está disponible."); renderCart(); return; }
   requireSession(() => {
     checkoutStep = "datos";
     checkoutTried = false;
@@ -295,6 +305,14 @@ function renderCheckout(){
 function renderCheckoutFoot(){
   const foot = document.getElementById("checkoutFoot");
   if(!foot || checkoutStep === "listo") return;
+  // Una prenda que deja de estar libre con el checkout abierto (el catálogo se
+  // refrescó) dejaría el total en "—" para siempre: se dice por qué.
+  if(unavailableCartItems().length){
+    foot.innerHTML = `
+      <button class="ghost-btn" data-action="backToCart">Volver al carrito</button>
+      <button class="cta-btn" disabled>Una prenda ya no está disponible</button>`;
+    return;
+  }
   // Confirmar exige además la cotización vigente: sin ella no hay importe.
   const puedeSeguir = checkoutStep === "datos" ? checkoutDataValid() : checkoutPayValid() && quoteReady();
   foot.innerHTML = `

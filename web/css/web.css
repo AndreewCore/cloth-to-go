@@ -166,12 +166,15 @@ html { scroll-behavior: smooth; }
 /* Sesión: botón de entrar → foto de perfil al iniciar sesión. */
 .session { position: relative; display: flex; align-items: center; }
 .avatar-btn {
+  position: relative;
   width: 40px; height: 40px; padding: 0; border-radius: 50%;
   border: 2px solid var(--line); background: var(--accent-soft); color: var(--accent);
   overflow: hidden; display: grid; place-items: center; font-weight: 700;
 }
 .avatar-btn:hover { border-color: var(--accent); }
-.avatar-btn img { width: 100%; height: 100%; object-fit: cover; }
+/* La foto TAPA la inicial en vez de ir debajo de ella en la rejilla: así la
+   inicial solo se ve si la foto no carga (`data-fallback="remove"` la quita). */
+.avatar-btn img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .user-menu {
   position: absolute; top: calc(100% + 10px); right: 0; z-index: 40;
   min-width: 220px; padding: 14px;
@@ -497,6 +500,8 @@ html { scroll-behavior: smooth; }
 .line .l-body { flex: 1; min-width: 0; }
 .line b { display: block; font-size: 14px; }
 .line .l-price { font-weight: 700; }
+/* Prenda del carrito sin ejemplar libre. */
+.line .meta.unavailable { color: var(--danger); font-weight: 600; }
 
 .rows { margin-top: 12px; font-size: 14px; }
 .row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }

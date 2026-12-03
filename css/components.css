@@ -588,6 +588,9 @@ main::-webkit-scrollbar { display: none; }
 .ci-info { flex: 1; min-width: 0; }
 .ci-name { font-size: 14px; font-weight: 700; }
 .ci-meta { font-size: 11px; color: var(--muted); }
+/* Prenda del carrito sin ejemplar libre: apagada, con el aviso en rojo. */
+.ci-off .ci-thumb img { filter: grayscale(1) brightness(.62); }
+.ci-meta.ci-unavailable { color: var(--danger); font-weight: 600; display: flex; align-items: center; gap: 4px; }
 /* .ci-quality vive junto al resto del medidor, más arriba. */
 .days-ctrl {
   display: flex;

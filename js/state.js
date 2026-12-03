@@ -168,7 +168,27 @@ function isRented(id){
 // carrito. Al ser ropa de segunda mano (`disponibles` = 1), alquilar una prenda
 // la deja en 0 y desaparece del catálogo.
 function unitsAvailable(p){
+  if(noFreeItem(p)) return 0;
   return Math.max(0, p.disponibles - (isRented(p.id) ? 1 : 0) - (inCart(p.id) ? 1 : 0));
+}
+/**
+ * ¿El catálogo de la API dice que el modelo no tiene ningún ejemplar libre?
+ * Lo alquiló otra persona, está en reparación o se dio de baja: no se puede
+ * añadir, y si ya estaba en el carrito bloquea la cotización (`cartItemIds()`
+ * da null), así que el carrito tiene que decirlo en vez de quedarse en "—".
+ * Sin `items` (catálogo de prueba sin ejemplares) no se sabe, y no se bloquea.
+ * @param {object|undefined} p Modelo del catálogo.
+ * @returns {boolean}
+ */
+function noFreeItem(p){
+  return !!p && Array.isArray(p.items) && !pickItem(p);
+}
+/**
+ * Prendas del carrito que ya no se pueden alquilar (ver `noFreeItem`).
+ * @returns {object[]} Modelos del catálogo, en el orden del carrito.
+ */
+function unavailableCartItems(){
+  return cart.map(c => productById(c.id)).filter(noFreeItem);
 }
 function cartCount(){ return cart.length; }
 /**

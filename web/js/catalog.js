@@ -187,7 +187,9 @@ function cardHTML(p){
     ? `<span class="tag-out">Alquilada ahora</span>`
     : enCarrito
       ? `<button class="cta-btn add" data-action="openCart" disabled>En tu carrito</button>`
-      : `<button class="cta-btn add" data-action="add" data-id="${p.id}">Añadir al carrito</button>`;
+      : noFreeItem(p)
+        ? `<span class="tag-out">No disponible por ahora</span>`
+        : `<button class="cta-btn add" data-action="add" data-id="${p.id}">Añadir al carrito</button>`;
   return `
     <article class="card" data-action="detail" data-id="${p.id}"
              tabindex="0" aria-label="Ver la ficha de ${escapeHTML(p.name)}">
@@ -351,7 +353,10 @@ function renderDetail(){
              vuelve a mirarla cuando termine el alquiler.</p>`
           : inCart(p.id)
             ? `<button class="cta-btn" data-action="openCart">Ya está en tu carrito · verlo</button>`
-            : `<button class="cta-btn" data-action="add" data-id="${p.id}">Añadir al carrito</button>`}
+            : noFreeItem(p)
+              ? `<p class="note"><b>No disponible por ahora.</b> Es una pieza única y ahora
+                 mismo no se puede alquilar: vuelve a mirarla más adelante.</p>`
+              : `<button class="cta-btn" data-action="add" data-id="${p.id}">Añadir al carrito</button>`}
       </div>
     </div>`;
 }
