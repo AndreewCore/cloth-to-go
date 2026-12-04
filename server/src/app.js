@@ -29,6 +29,7 @@ import { MULTIPART_LIMITS, createUploadLimiter } from "./photos.js";
 import { storageFromEnv } from "./storage.js";
 import { registerImpactRoutes } from "./impact.js";
 import { registerCalendarRoutes } from "./calendar.js";
+import { AJV_OPTIONS, bodySchema, RATE, S, validationMessage } from "./http.js";
 import {
   registerChatRoutes, createGeminiAsk, createChatLimiter, loadKnowledge, DEFAULT_GEMINI_MODEL,
 } from "./chat.js";
@@ -111,9 +112,17 @@ function cached(load) {
  */
 export function buildApp(opts = {}) {
   const { verifyGoogleToken, chat = {}, storage = storageFromEnv(), allowUpload, mailer = mailerFromEnv(), ...fastifyOpts } = opts;
-  const app = Fastify(fastifyOpts);
+  const app = Fastify({ ajv: AJV_OPTIONS, ...fastifyOpts });
 
   app.register(cors, { origin: corsOrigin() });
+  // Cabeceras de seguridad en toda respuesta. La API solo sirve JSON e
+  // imágenes: que el navegador no adivine otro tipo, que no mande la URL a
+  // terceros y que nadie la meta en un iframe. El panel añade su CSP encima.
+  app.addHook("onSend", async (req, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("X-Frame-Options", "DENY");
+  });
   // Solo las rutas de fotos leen multipart; los límites cortan el archivo
   // antes de leerlo entero (ver photos.js).
   app.register(multipart, { limits: MULTIPART_LIMITS });
@@ -124,6 +133,9 @@ export function buildApp(opts = {}) {
   // sondee la API. El detalle se registra completo del lado del servidor, que
   // es donde sirve para depurar.
   app.setErrorHandler((err, request, reply) => {
+    // Un cuerpo que no cumple el esquema de la ruta: 400 con un motivo en
+    // español, sin los nombres internos que trae el mensaje de Ajv.
+    if (err.validation) return reply.code(400).send({ error: validationMessage(err.validation) });
     const status = err.statusCode ?? 500;
     if (status >= 500) {
       request.log.error({ err }, "Error interno no controlado");
@@ -146,7 +158,8 @@ export function buildApp(opts = {}) {
   // Verifica el ID token de Google en el servidor (el frontend solo lo
   // decodifica, sin comprobar firma) y registra/actualiza al usuario.
   // Éxito → { user }; token inválido/ausente → 401 sin detalle interno.
-  app.post("/api/auth/google", async (req, reply) => {
+  // Un ID token de Google ronda 1–2 KB; 4096 deja margen sin abrir la puerta.
+  app.post("/api/auth/google", { ...RATE.login, ...bodySchema({ credential: S.str(4096) }) }, async (req, reply) => {
     const credential = req.body?.credential;
     if (!credential) {
       return reply.code(401).send({ error: "Falta el credential de Google." });
@@ -241,6 +254,7 @@ export function buildApp(opts = {}) {
     allow: chat.allow ?? createChatLimiter({
       perMinute: Number(process.env.CHAT_PER_MINUTE) || 8,
       perDay: Number(process.env.CHAT_PER_DAY) || 1000,
+      perIpDay: Number(process.env.CHAT_PER_IP_DAY) || 100,
     }),
     // La herramienta lee el mismo catálogo público que `GET /api/products`.
     catalog: "catalog" in chat

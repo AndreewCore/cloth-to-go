@@ -15,6 +15,7 @@ import { PHOTO_LIMITS, readPhotoUpload } from "./photos.js";
 import { BUCKET, PRIVATE_FOLDERS, catalogPhotoUrl, isStorageKey, newKey, requestOrigin } from "./storage.js";
 import { logValueChange } from "./pricingAdmin.js";
 import { ACTIVITY, logActivity } from "./logs.js";
+import { bodySchema, S } from "./http.js";
 
 /** Nombre legible de cada campo del modelo, para la nota de la bitácora. */
 const FIELD_LABEL = {
@@ -213,7 +214,7 @@ export function registerCatalogAdminRoutes(app, { requireCapability }, { storage
 
   // Alta de un modelo. Precio y garantía salen de valor y estrellas; el
   // ajuste manual es otra ruta, de Administración.
-  app.post("/api/products", { preHandler: inventario }, async (req, reply) => {
+  app.post("/api/products", { preHandler: inventario, ...bodySchema({ name: S.str(200), desc: S.str(2000), categoryKey: S.strOrNull(60), material: S.strOrNull(60), value: S.num, stars: S.num, weightKg: S.num, brand: S.strOrNull(200), audienceKey: S.strOrNull(60), seasonKey: S.strOrNull(60), occasions: S.strs(20) }) }, async (req, reply) => {
     const { data, occasions } = await parseModel(req.body, false);
     const creado = await prisma.$transaction(async (tx) => {
       const fila = await tx.product.create({
@@ -231,7 +232,7 @@ export function registerCatalogAdminRoutes(app, { requireCapability }, { storage
 
   // Edición de un modelo. Valor y estrellas mueven el precio y la garantía de
   // todos sus alquileres futuros: eso es de Administración, como el ajuste.
-  app.patch("/api/products/:id", { preHandler: inventario }, async (req) => {
+  app.patch("/api/products/:id", { preHandler: inventario, ...bodySchema({ name: S.str(200), desc: S.str(2000), categoryKey: S.strOrNull(60), material: S.strOrNull(60), value: S.num, stars: S.num, weightKg: S.num, brand: S.strOrNull(200), audienceKey: S.strOrNull(60), seasonKey: S.strOrNull(60), occasions: S.strs(20) }) }, async (req) => {
     const id = routeId(req.params.id, "Modelo");
     const { data, occasions } = await parseModel(req.body, true);
     if (("value" in data || "stars" in data) && !hasCapability(req.user, CAPABILITY.ADMINISTRACION)) {
@@ -295,7 +296,7 @@ export function registerCatalogAdminRoutes(app, { requireCapability }, { storage
   // Reordena o quita fotos de catálogo: la lista nueva tiene que salir de la
   // actual (no se cuela una ruta ajena). Las quitadas salen del catálogo pero
   // NO se borran del cubo: la bitácora las enseña, para saber qué se quitó.
-  app.put("/api/products/:id/photos", { preHandler: inventario }, async (req) => {
+  app.put("/api/products/:id/photos", { preHandler: inventario, ...bodySchema({ imgs: S.strs(20, 200) }) }, async (req) => {
     const id = routeId(req.params.id, "Modelo");
     const pedidas = req.body?.imgs;
     if (!Array.isArray(pedidas) || !pedidas.every((x) => typeof x === "string") || new Set(pedidas).size !== pedidas.length) {
@@ -326,7 +327,7 @@ export function registerCatalogAdminRoutes(app, { requireCapability }, { storage
 
   // Corrige la condición o las medidas de un ejemplar. Talla y color no: son
   // la identidad física de la prenda y van en su código de alta.
-  app.patch("/api/items/:id", { preHandler: inventario }, async (req) => {
+  app.patch("/api/items/:id", { preHandler: inventario, ...bodySchema({ condition: S.strOrNull(40), measurements: S.obj }) }, async (req) => {
     const id = routeId(req.params.id, "Ejemplar");
     const b = req.body ?? {};
     const data = {};

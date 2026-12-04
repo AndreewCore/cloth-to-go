@@ -178,3 +178,10 @@ test("la bitácora de acciones es de solo añadir", async () => {
   await assert.rejects(prisma.activityLog.update({ where: { id: fila.id }, data: { note: "retocada" } }), /solo añadir/);
   await assert.rejects(prisma.activityLog.delete({ where: { id: fila.id } }), /solo añadir/);
 });
+
+test("un filtro de modelo o un cursor que no son válidos dan 400, no 500", async () => {
+  for (const q of ["product=abc", "product=-3", "beforeKey=x%3B1", "beforeKey=a%3A1%3B--"]) {
+    const res = await como(ADMIN, { method: "GET", url: `/api/admin/activity?${q}` });
+    assert.equal(res.statusCode, 400, `${q}: ${res.body}`);
+  }
+});

@@ -11,6 +11,7 @@ import prisma from "./db.js";
 import { httpError, isStaff } from "./auth.js";
 import { garmentWater } from "./water.js";
 import { REWARDS, WATER_GOALS, rewardById } from "./rewards.js";
+import { RATE } from "./http.js";
 
 /** Vocabulario de `PointsReason` en la base. */
 export const POINTS_REASON = Object.freeze({
@@ -190,7 +191,7 @@ export function registerPointsRoutes(app, { requireUser }) {
   app.get("/api/me/points", { preHandler: requireUser }, async (req) => pointsSummary(prisma, req.user.id));
 
   // Canjear un premio: descuenta los puntos y deja un cupón para el checkout.
-  app.post("/api/rewards/:id/redeem", { preHandler: requireUser }, async (req, reply) => {
+  app.post("/api/rewards/:id/redeem", { ...RATE.write, preHandler: requireUser }, async (req, reply) => {
     // El personal no alquila (§2.1), así que tampoco canjea premios de alquiler.
     if (isStaff(req.user)) {
       throw httpError(403, "Las cuentas del personal no canjean premios.");

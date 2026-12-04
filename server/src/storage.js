@@ -178,6 +178,11 @@ export function storageFromEnv(env = process.env, log = console) {
   }
   if (env.NODE_ENV === "production") {
     log.warn("Fotos en disco local: sin SUPABASE_URL/SUPABASE_SERVICE_KEY se pierden en cada despliegue.");
+    // Sin secreto fijo se genera uno por proceso: cada reinicio invalida los
+    // enlaces firmados, y con varias instancias ninguna aceptaría los de otra.
+    if (!env.MEDIA_SIGNING_SECRET) {
+      throw new Error("MEDIA_SIGNING_SECRET es obligatoria en producción cuando las fotos van a disco.");
+    }
   }
   const dir = env.MEDIA_DIR || fileURLToPath(new URL("../uploads/", import.meta.url));
   return createDiskStorage({ dir, secret: env.MEDIA_SIGNING_SECRET || undefined });

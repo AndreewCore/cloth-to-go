@@ -14,6 +14,7 @@ import { CAPABILITY, httpError } from "./auth.js";
 import { LADDER_DAYS, pricedItem, routeId } from "./catalog.js";
 import { FINANCE_EVENT, logFinance } from "./logs.js";
 import { cycleCost, depositFor, rentalFloor, rentalListPrice, rentalPrice, validatePriceOverride } from "./pricing.js";
+import { bodySchema, S } from "./http.js";
 
 /** Redondea a centavos para enseñar, sin arrastrar decimales de coma flotante. */
 const usd = (x) => Math.round(x * 100) / 100;
@@ -127,7 +128,7 @@ export function registerPricingAdminRoutes(app, { requireCapability }) {
   });
 
   // Ajuste manual del primer día y garantía fija, con su registro.
-  app.patch("/api/products/:id/pricing", { preHandler: requireCapability(CAPABILITY.ADMINISTRACION) }, async (req) => {
+  app.patch("/api/products/:id/pricing", { preHandler: requireCapability(CAPABILITY.ADMINISTRACION), ...bodySchema({ priceOverride: { type: ["number", "string", "null"], maxLength: 20 }, depositOverride: { type: ["number", "string", "null"], maxLength: 20 }, note: S.note }) }, async (req) => {
     const id = routeId(req.params.id, "Modelo");
     const body = req.body ?? {};
     const motivo = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 300) : null;

@@ -177,3 +177,50 @@ test("una dirección inválida en el PATCH tampoco pasa", async () => {
     assert.equal(res.statusCode, 400, `aceptó ${JSON.stringify(valor).slice(0, 30)}: ${res.body}`);
   }
 });
+
+/* ---- Esquemas de las rutas de escritura (etapa 4·5) ---- */
+
+test("un campo que la ruta no conoce se rechaza con 400 y su nombre", async () => {
+  const res = await crear({ isAdmin: true });
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.json().error, "Campo no admitido: «isAdmin».");
+});
+
+test("más de 50 prendas en un pedido o una cotización se rechazan antes de ir a la base", async () => {
+  const muchas = Array.from({ length: 51 }, (_, i) => i + 1);
+  const pedido = await crear({ items: muchas });
+  assert.equal(pedido.statusCode, 400);
+  assert.match(pedido.json().error, /no admite más de 50/);
+
+  const cotizacion = await app.inject({
+    method: "POST",
+    url: "/api/quote",
+    payload: { items: muchas, start: habil(1), end: habil(4) },
+  });
+  assert.equal(cotizacion.statusCode, 400);
+});
+
+test("la nota de anulación tiene tope: 10 000 caracteres no entran ni al ledger", async () => {
+  const pedido = (await crear()).json();
+  const res = await como({ method: "POST", url: `/api/orders/${pedido.id}/cancel`, payload: { note: "x".repeat(10_000) } });
+  assert.equal(res.statusCode, 400);
+  assert.match(res.json().error, /pasa de 500 caracteres/);
+  const vivo = await prisma.order.findUnique({ where: { id: pedido.id } });
+  assert.equal(vivo.cancelledAt, null, "el pedido sigue en pie");
+});
+
+test("los tipos no se convierten: «5» no pasa por un id", async () => {
+  const res = await crear({ items: [String(prendas[0].id)] });
+  assert.equal(res.statusCode, 400);
+});
+
+test("anular sin cuerpo sigue funcionando: el esquema no exige uno", async () => {
+  const pedido = (await crear()).json();
+  const res = await como({ method: "POST", url: `/api/orders/${pedido.id}/cancel` });
+  assert.equal(res.statusCode, 200, res.body);
+});
+
+test("el inicio de sesión rechaza una credencial desmesurada sin llamar a Google", async () => {
+  const res = await app.inject({ method: "POST", url: "/api/auth/google", payload: { credential: "x".repeat(5000) } });
+  assert.equal(res.statusCode, 400);
+});

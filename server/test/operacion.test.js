@@ -573,3 +573,34 @@ test("la devolución registrada avisa al cliente, con los días extra si los hub
   const bitacora = await como(MOSTRADOR, { method: "GET", url: `/api/orders/${order.id}/timeline` });
   assert.ok(bitacora.json().entries.some((e) => e.action === "ENTREGA"), "la entrega sale con su nombre en el recorrido");
 });
+
+/* ---- Cambiar la devolución: no después de recibir, ni dos veces a la vez ---- */
+
+test("con las prendas ya recibidas, el cliente no puede cambiar el modo de devolución", async () => {
+  const { order, item } = await pedido({ diasAtras: 1 });
+  await entregar(item.id);
+  assert.equal((await recibir(order.id, todayISO())).statusCode, 200);
+
+  const res = await como(CLIENTE, {
+    method: "PATCH",
+    url: `/api/orders/${order.id}/return`,
+    payload: { ret: "home", retAddr: "Av. Siempre Viva 123" },
+  });
+  assert.equal(res.statusCode, 409, res.body);
+  const ajustes = await prisma.charge.count({ where: { orderId: order.id, type: "ADJUSTMENT" } });
+  assert.equal(ajustes, 0, "no se movió dinero");
+});
+
+test("dos cambios de devolución simultáneos dejan un solo ajuste", async () => {
+  const { order } = await pedido();
+  const cambio = () => como(CLIENTE, {
+    method: "PATCH",
+    url: `/api/orders/${order.id}/return`,
+    payload: { ret: "home", retAddr: "Av. Siempre Viva 123" },
+  });
+  const [a, b] = await Promise.all([cambio(), cambio()]);
+  assert.equal(a.statusCode, 200, a.body);
+  assert.equal(b.statusCode, 200, b.body);
+  const ajustes = await prisma.charge.count({ where: { orderId: order.id, type: "ADJUSTMENT" } });
+  assert.equal(ajustes, 1);
+});

@@ -39,6 +39,7 @@ import { countsForRewards, isDelivered, lockUser, revokeOrderRewards, settleRewa
 import { createNotice, deliverNotice, depositText, noShowText } from "./notices.js";
 import { RETENTION_CASES, retainedCents, retentionPercent } from "./retention.js";
 import { disabledMailer } from "./mail.js";
+import { bodySchema, S, RATE } from "./http.js";
 
 /** Formato de fecha que acepta la API: día de calendario, sin hora ni zona. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -303,7 +304,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   });
 
   // Crear pedido: el servidor calcula TODOS los importes desde el catálogo.
-  app.post("/api/orders", { preHandler: requireUser }, async (req, reply) => {
+  app.post("/api/orders", { ...RATE.write, preHandler: requireUser, ...bodySchema({ items: S.ids(50), start: S.date, end: S.date, delivery: S.str(20), ret: S.str(20), shipAddr: S.str(1000), retAddr: S.str(1000), pay: S.str(20), couponId: S.idOrNull }) }, async (req, reply) => {
     // Un cliente no puede ser trabajador (§2.1): la cuenta del personal no
     // alquila. Así ninguna acción de caja recae nunca sobre un pedido propio.
     if (isStaff(req.user)) {
@@ -402,21 +403,51 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   });
 
   // Cambiar el modo de devolución: NO edita la línea anterior, añade el ajuste.
-  app.patch("/api/orders/:id/return", { preHandler: requireUser }, async (req) => {
+  app.patch("/api/orders/:id/return", { ...RATE.write, preHandler: requireUser, ...bodySchema({ ret: S.str(20), retAddr: S.strOrNull(1000) }) }, async (req) => {
     const id = Number(req.params.id);
-    const order = await findOrderFor(id, req.user);
-    if (order.cancelledAt) throw httpError(409, "El pedido está anulado.");
+    // Ownership antes de abrir la transacción: un pedido ajeno es 404 sin
+    // bloquear nada.
+    await findOrderFor(id, req.user);
 
     const { ret } = req.body ?? {};
     if (!Object.values(RETURN_TO).includes(ret)) {
       throw httpError(400, "Modo de devolución no válido.");
     }
 
+    // Todo lo que sigue va bajo el bloqueo del usuario y relee el pedido: dos
+    // PATCH simultáneos leerían el mismo `ret` viejo y cada uno añadiría su
+    // ajuste, cobrando (o devolviendo) dos veces el mismo cambio.
+    return prisma.$transaction(async (tx) => {
+      await lockUser(tx, req.user.id);
+      const order = await tx.order.findUnique({ where: { id }, include: CON_LINEAS });
+      return changeReturnMode(tx, order, ret, req.body.retAddr);
+    });
+  });
+
+  /**
+   * Aplica el cambio de modo de devolución a un pedido ya bloqueado.
+   *
+   * Se rechaza cuando alguna prenda ya volvió: el modo de devolución ya se
+   * cumplió, y cambiarlo después solo serviría para revertir el cargo del
+   * envío que el negocio ya hizo.
+   * @param {object} tx Transacción Prisma (con `lockUser` ya hecho).
+   * @param {object} order Pedido releído dentro de la transacción, con líneas.
+   * @param {string} ret Modo nuevo (`RETURN_TO`).
+   * @param {string|undefined} retAddrBody Dirección que trae la petición.
+   * @returns {Promise<object>} Pedido actualizado en formato de API.
+   */
+  async function changeReturnMode(tx, order, ret, retAddrBody) {
+    const id = order.id;
+    if (order.cancelledAt) throw httpError(409, "El pedido está anulado.");
+    if (order.items.some((l) => l.receivedAt)) {
+      throw httpError(409, "Las prendas ya se devolvieron: el modo de devolución no se puede cambiar.");
+    }
+
     // La dirección puede venir en la petición o heredarse de la que ya tenía el
     // pedido; se valida la que va a quedar guardada, no la que llegó. Sin esto,
     // pasar a domicilio un pedido que se retiraba en el local dejaba un envío
     // sin dirección: el modo cambia, el cargo se genera y no hay dónde llevarlo.
-    const retAddr = ret === RETURN_TO.HOME ? (req.body.retAddr ?? order.retAddr) : null;
+    const retAddr = ret === RETURN_TO.HOME ? (retAddrBody ?? order.retAddr) : null;
     const errorAddr = validateOrderAddresses({ ret, retAddr });
     if (errorAddr) throw httpError(400, errorAddr);
 
@@ -429,7 +460,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
     // DISCOUNT, sin tocar la anterior.
     if (order.coupon) {
       const rw = rewardById(order.coupon.rewardId);
-      const items = await prisma.item.findMany({
+      const items = await tx.item.findMany({
         where: { id: { in: order.items.map((i) => i.itemId) } },
         include: { product: { include: { materialRef: true } } },
       });
@@ -438,7 +469,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
       if (delta !== 0) lineas.push(discountCharge(delta, order.pay, `Premio revalorado: cambio de devolución`));
     }
 
-    const actualizado = await prisma.order.update({
+    const actualizado = await tx.order.update({
       where: { id },
       data: {
         ret,
@@ -448,11 +479,11 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
       include: CON_LINEAS,
     });
     return orderToApi(actualizado);
-  });
+  }
 
   // Solo caja: confirmar que el efectivo entró. El cliente nunca puede darse
   // por cobrado a sí mismo, que es la frontera entera de este endpoint.
-  app.post("/api/orders/:id/settle", { preHandler: requireCaja }, async (req) => {
+  app.post("/api/orders/:id/settle", { preHandler: requireCaja, ...bodySchema({ note: S.note }) }, async (req) => {
     const id = Number(req.params.id);
     const order = await findOrderFor(id, req.user, true);
     if (order.cancelledAt) throw httpError(409, "El pedido está anulado.");
@@ -469,7 +500,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   // (`cases`, Caja) o por un porcentaje fuera de ella (`percent`, solo
   // Administración). Toda retención exige una observación: es lo que se le
   // enseña al cliente que reclama.
-  app.post("/api/orders/:id/deposit-release", { preHandler: requireCaja }, async (req) => {
+  app.post("/api/orders/:id/deposit-release", { preHandler: requireCaja, ...bodySchema({ note: S.note, cases: S.strs(20, 40), percent: S.num }) }, async (req) => {
     const id = Number(req.params.id);
     const order = await findOrderFor(id, req.user, true);
     if (order.cancelledAt) throw httpError(409, "El pedido está anulado.");
@@ -531,7 +562,7 @@ export function registerOrderRoutes(app, { requireUser, requireCapability }, { m
   });
 
   // Anular: revierte los cargos con líneas espejo y marca la fecha.
-  app.post("/api/orders/:id/cancel", { preHandler: requireUser }, async (req) => {
+  app.post("/api/orders/:id/cancel", { ...RATE.write, preHandler: requireUser, ...bodySchema({ note: S.note, reason: S.str(20) }) }, async (req) => {
     const id = Number(req.params.id);
     // Anular un pedido ajeno es de Administración (§2.1), no de cualquier
     // capacidad: es la frontera de las decisiones que hay que poder explicar.

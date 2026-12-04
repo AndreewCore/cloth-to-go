@@ -118,6 +118,11 @@ export function createUploadLimiter({ perMinute, now = Date.now }) {
   const hits = new Map();
   return (userId) => {
     const t = now();
+    // Sin poda, cada persona que subió algo alguna vez se queda en el mapa
+    // para siempre. Al crecer, se borra a quien no subió nada en el último minuto.
+    if (hits.size > 500) {
+      for (const [k, ts] of hits) if (!ts.some((x) => t - x < 60_000)) hits.delete(k);
+    }
     const recientes = (hits.get(userId) ?? []).filter((ts) => t - ts < 60_000);
     if (recientes.length >= perMinute) {
       hits.set(userId, recientes);

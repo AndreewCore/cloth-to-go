@@ -142,8 +142,8 @@ function optionCardHTML({ action, value, active, glyph, title, desc, note, noteV
       <div class="delivery-opt ${active ? "active" : ""}" data-action="${action}" data-value="${value}" role="button" tabindex="0" aria-pressed="${active}">
         <div class="do-icon">${icon(glyph, { size: 22 })}</div>
         <div class="do-text">
-          <div class="do-title"><span>${title}</span>${note ? `<span style="color:var(--${noteVar})">${note}</span>` : ""}</div>
-          <div class="do-desc">${desc}</div>
+          <div class="do-title"><span>${escapeHTML(title)}</span>${note ? `<span style="color:var(--${noteVar})">${escapeHTML(note)}</span>` : ""}</div>
+          <div class="do-desc">${escapeHTML(desc)}</div>
         </div>
         <div class="do-radio"></div>
       </div>`;

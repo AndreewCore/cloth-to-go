@@ -15,6 +15,7 @@ import { CAPABILITY, hasCapability, httpError } from "./auth.js";
 import { ITEM_STATUS, isoToDate, routeId } from "./catalog.js";
 import { logItem } from "./logs.js";
 import { todayISO } from "./dates.js";
+import { bodySchema, S as T } from "./http.js";
 
 const S = ITEM_STATUS;
 
@@ -246,7 +247,7 @@ export function registerItemRoutes(app, { requireCapability }) {
   // en planTransition(); aquí solo se aplica y se anota, en una transacción.
   app.post(
     "/api/items/:id/status",
-    { preHandler: requireCapability(CAPABILITY.MOSTRADOR) },
+    { preHandler: requireCapability(CAPABILITY.MOSTRADOR), ...bodySchema({ to: T.str(40), note: T.note, reason: T.str(40), laundry: T.obj }) },
     async (req) => {
       const id = routeId(req.params.id, "Ejemplar");
       return prisma.$transaction((tx) => applyTransition(tx, id, req.body, req.user));
@@ -258,7 +259,7 @@ export function registerItemRoutes(app, { requireCapability }) {
   // que la bitácora nunca quede con media tanda.
   app.post(
     "/api/items/status-batch",
-    { preHandler: requireCapability(CAPABILITY.MOSTRADOR) },
+    { preHandler: requireCapability(CAPABILITY.MOSTRADOR), ...bodySchema({ to: T.str(40), note: T.note, reason: T.str(40), laundry: T.obj, ids: T.ids(50) }) },
     async (req) => {
       const { ids, ...cambio } = req.body ?? {};
       if (!Array.isArray(ids) || ids.length === 0 || ids.length > BATCH_MAX

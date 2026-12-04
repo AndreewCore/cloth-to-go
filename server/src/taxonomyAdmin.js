@@ -14,6 +14,7 @@
 import prisma from "./db.js";
 import { CAPABILITY, hasCapability, httpError } from "./auth.js";
 import { ACTIVITY, logActivity } from "./logs.js";
+import { bodySchema, S } from "./http.js";
 
 const SCALES = ["ROPA", "CALZADO"];
 
@@ -146,7 +147,7 @@ export function registerTaxonomyAdminRoutes(app, { requireCapability }) {
   });
 
   // Alta de una entrada al final de su lista.
-  app.post("/api/taxonomy/:list", { preHandler: inventario }, async (req, reply) => {
+  app.post("/api/taxonomy/:list", { preHandler: inventario, ...bodySchema({ name: S.str(120), scale: S.str(20), label: S.str(20), prefix: S.str(10), hex: S.str(20), laundryCents: S.num, key: S.str(60) }) }, async (req, reply) => {
     const list = listOf(req.params.list);
     const b = req.body ?? {};
     const data = {};
@@ -198,7 +199,7 @@ export function registerTaxonomyAdminRoutes(app, { requireCapability }) {
 
   // Cambio de nombre, hex o coste de lavado. La clave, el prefijo y la talla
   // misma no se cambian (ver cabecera).
-  app.patch("/api/taxonomy/:list/:key", { preHandler: inventario }, async (req) => {
+  app.patch("/api/taxonomy/:list/:key", { preHandler: inventario, ...bodySchema({ name: S.str(120), scale: S.str(20), label: S.str(20), prefix: S.str(10), hex: S.str(20), laundryCents: S.num, key: S.str(60) }) }, async (req) => {
     const list = listOf(req.params.list);
     const key = req.params.key;
     const b = req.body ?? {};
@@ -244,7 +245,7 @@ export function registerTaxonomyAdminRoutes(app, { requireCapability }) {
 
   // Nuevo orden de una lista entera (de una escala, en tallas): la lista
   // enviada tiene que tener exactamente las mismas entradas.
-  app.put("/api/taxonomy/:list/order", { preHandler: inventario }, async (req) => {
+  app.put("/api/taxonomy/:list/order", { preHandler: inventario, ...bodySchema({ keys: S.strs(500, 80) }) }, async (req) => {
     const list = listOf(req.params.list);
     const keys = req.body?.keys;
     if (!Array.isArray(keys) || !keys.every((k) => typeof k === "string") || new Set(keys).size !== keys.length) {
