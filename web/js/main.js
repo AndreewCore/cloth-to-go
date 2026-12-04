@@ -151,6 +151,7 @@ function dispatchAction(el){
     case "checkoutBack":  checkoutStep = "datos"; checkoutTried = false; renderCheckout(); break;
     case "placeOrder":    placeWebOrder(); break;
     case "closeCheckout": closeCheckout(); break;
+    case "backToCart":    closeCheckout(); openCart(); break;
 
     // Asistente sobre el agua
     case "toggleChat":  toggleChat(); break;
