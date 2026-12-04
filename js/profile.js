@@ -891,8 +891,8 @@ function renderRewards(){
       <div class="reward ${can ? "" : "locked"}" data-reward="${rw.id}">
         <div class="rw-icon">${icon(rw.icon, { size: 22 })}</div>
         <div class="rw-info">
-          <div class="rw-name">${rw.name}</div>
-          <div class="rw-desc">${rw.desc}</div>
+          <div class="rw-name">${escapeHTML(rw.name)}</div>
+          <div class="rw-desc">${escapeHTML(rw.desc)}</div>
           <div class="rw-cost">${rw.cost} pts</div>
         </div>
         <button class="rw-btn" data-action="redeem" data-id="${rw.id}" ${can ? "" : "disabled"}>

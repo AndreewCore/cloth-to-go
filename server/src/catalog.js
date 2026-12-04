@@ -14,6 +14,7 @@ import { addDaysISO, fmtDayEs, nextBusinessDay, todayISO } from "./dates.js";
 import { depositFor, rentalPrice } from "./pricing.js";
 import { catalogPhotoUrl, requestOrigin } from "./storage.js";
 import { holidaySet } from "./calendar.js";
+import { bodySchema, S } from "./http.js";
 
 /** Id del dueño Oficial (CTG), sembrado por la migración. */
 export const OFFICIAL_OWNER_ID = 1;
@@ -348,7 +349,7 @@ export function registerCatalogRoutes(app, { requireCapability }, { storage }) {
   // Alta de un ejemplar físico de un modelo existente, con su código.
   app.post(
     "/api/products/:id/items",
-    { preHandler: requireCapability(CAPABILITY.INVENTARIO) },
+    { preHandler: requireCapability(CAPABILITY.INVENTARIO), ...bodySchema({ size: S.str(20), sizeScale: S.str(20), color: S.str(60), condition: S.strOrNull(40), measurements: S.obj, note: S.note }) },
     async (req, reply) => {
       const productId = routeId(req.params.id, "Modelo");
       const body = req.body ?? {};

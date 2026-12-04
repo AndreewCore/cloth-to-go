@@ -23,6 +23,7 @@ import {
   CATALOG_REPLY_MAX, CATALOG_WITH_WATER_MAX, DATA_NOTICE, TOOL_ERROR, TOOL_NAME,
   buildCatalogTool, composeCatalogReply, searchCatalog, validateToolArgs,
 } from "./chatCatalog.js";
+import { bodySchema, S } from "./http.js";
 
 export { looksLikeInjection };
 
@@ -298,27 +299,32 @@ export function createGeminiAsk({ apiKey, model }) {
 }
 
 /**
- * Límite de mensajes en memoria: por IP en ventana deslizante y un tope diario
- * global. El global protege la cuota gratuita aunque alguien rote IPs; en
- * memoria basta porque hay un solo proceso y perder el conteo al reiniciar
+ * Límite de mensajes en memoria: por IP en ventana deslizante, un tope diario
+ * por IP y un tope diario global. El global protege la cuota gratuita aunque
+ * alguien rote IPs; el diario por IP impide que una sola IP, al ritmo máximo
+ * por minuto, gaste el global en un par de horas y deje sin asistente a todos.
+ * En memoria basta porque hay un solo proceso y perder el conteo al reiniciar
  * solo regala unos mensajes.
- * @param {{perMinute: number, perDay: number, now?: () => number}} cfg
+ * @param {{perMinute: number, perDay: number, perIpDay?: number, now?: () => number}} cfg
  * @returns {(ip: string) => boolean} true si el mensaje puede pasar.
  */
-export function createChatLimiter({ perMinute, perDay, now = Date.now }) {
+export function createChatLimiter({ perMinute, perDay, perIpDay = Infinity, now = Date.now }) {
   const hits = new Map();
+  const ipDay = new Map();
   let day = "";
   let dayCount = 0;
   return (ip) => {
     const t = now();
     const today = new Date(t).toISOString().slice(0, 10);
-    if (today !== day) { day = today; dayCount = 0; hits.clear(); }
+    if (today !== day) { day = today; dayCount = 0; hits.clear(); ipDay.clear(); }
     if (dayCount >= perDay) return false;
+    if ((ipDay.get(ip) ?? 0) >= perIpDay) return false;
 
     const recent = (hits.get(ip) ?? []).filter((ts) => t - ts < 60_000);
     if (recent.length >= perMinute) { hits.set(ip, recent); return false; }
     recent.push(t);
     hits.set(ip, recent);
+    ipDay.set(ip, (ipDay.get(ip) ?? 0) + 1);
     dayCount++;
     return true;
   };
@@ -498,7 +504,7 @@ export function registerChatRoutes(app, { ask, knowledge, allow, catalog = null,
     return { enabled: enabled(), foundation: CHAT_FOUNDATION };
   });
 
-  app.post("/api/chat", async (req, reply) => {
+  app.post("/api/chat", bodySchema({ message: S.str(2000), history: { type: "array", maxItems: 50 } }), async (req, reply) => {
     await ready;
     if (!enabled()) return reply.code(503).send({ error: "El asistente no está disponible." });
 

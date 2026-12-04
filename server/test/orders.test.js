@@ -125,23 +125,31 @@ test("una credencial que no verifica es 401, sin filtrar el motivo", async () =>
 
 /* ---- El servidor decide el dinero ---- */
 
-test("el importe lo calcula el servidor y el del cliente se ignora", async () => {
-  const prenda = prendas[0];
-  const honesto = await crearPedido({ items: [prenda.id] });
+test("un importe en el cuerpo no se ignora en silencio: el pedido se rechaza", async () => {
+  // Todo esto es exactamente lo que un cliente manipulado enviaría. El esquema
+  // de la ruta no admite campos de más, así que ni siquiera llega al precio.
+  const hostiles = [
+    { total: 0.01 },
+    { totalCents: 1 },
+    { discount: 999 },
+    { charges: [{ type: "RENTAL", amountCents: 1 }] },
+  ];
+  for (const extra of hostiles) {
+    const res = await como(CLIENTE, {
+      method: "POST",
+      url: "/api/orders",
+      payload: { items: [prendas[0].id], start: habil(1), end: habil(4), delivery: "pickup", ret: "store", pay: "credit", ...extra },
+    });
+    assert.equal(res.statusCode, 400, res.body);
+    assert.match(res.json().error, /Campo no admitido/);
+  }
+  const user = await prisma.user.findUnique({ where: { googleSub: CLIENTE } });
+  const pedidos = user ? await prisma.order.count({ where: { userId: user.id } }) : 0;
+  assert.equal(pedidos, 0, "no se creó ningún pedido");
 
-  await limpiar();
-  const hostil = await crearPedido({
-    items: [prenda.id],
-    // Todo esto es exactamente lo que un cliente manipulado enviaría.
-    total: 0.01,
-    totalCents: 1,
-    discount: 999,
-    charges: [{ type: "RENTAL", amountCents: 1 }],
-  });
-
-  assert.equal(hostil.totalCents, honesto.totalCents);
-  assert.ok(hostil.totalCents > 0, "un pedido no puede costar cero");
-  assert.equal(hostil.charges.length, honesto.charges.length);
+  // Y el honesto sigue costando lo que dice el servidor.
+  const honesto = await crearPedido({ items: [prendas[0].id] });
+  assert.ok(honesto.totalCents > 0, "un pedido no puede costar cero");
 });
 
 test("el total es la suma de las líneas y el depósito no cuenta como ingreso", async () => {

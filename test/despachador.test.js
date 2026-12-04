@@ -220,8 +220,7 @@ test("ninguna vista cablea onclick como atributo del HTML que genera", () => {
   // Solo se persigue el ATRIBUTO (`onclick="…"`). Asignar `el.onclick = fn` a un
   // elemento estático de index.html —lo que hace main.js con el header— es otra
   // cosa: ese nodo no se repinta nunca y no hay data-action que valga.
-  // `onerror` del placeholder de imagen queda fuera a propósito: repara una
-  // imagen rota en el sitio, no dispara ninguna acción.
+  // Los demás atributos on*="…" (onerror incluido) los vigila csp.test.js.
   for (const f of FUENTES) {
     assert.doesNotMatch(leer(f), /onclick\s*=\s*["\']/,
       `${f} cablea un onclick como atributo en vez de usar data-action`);

@@ -15,6 +15,7 @@ import { ACTIVITY, logActivity } from "./logs.js";
 import { requestOrigin } from "./storage.js";
 import { createNotice, deliverNotice, rejectedReviewText } from "./notices.js";
 import { disabledMailer } from "./mail.js";
+import { bodySchema, S, RATE } from "./http.js";
 
 /** Motivos de rechazo y de reporte, con el texto que ve la gente. */
 export const REVIEW_REASONS = Object.freeze({
@@ -198,14 +199,14 @@ export function registerModerationRoutes(app, { requireUser, requireCapability }
     };
   });
 
-  app.post("/api/reviews/:id/moderate", { preHandler: moderacion }, async (req) => {
+  app.post("/api/reviews/:id/moderate", { preHandler: moderacion, ...bodySchema({ action: S.str(20), reason: S.str(40) }) }, async (req) => {
     const r = await moderate(routeId(req.params.id, "Reseña"), req.body, req.user.id, { onReject: rejectNotice });
     // Después del commit: el correo nunca deshace la decisión.
     if (r.notice) await deliverNotice(r.notice, mailer, req.log);
     return { id: r.id, status: r.status, rejectReason: r.rejectReason, noticeId: r.notice?.id ?? null };
   });
 
-  app.post("/api/reviews/:id/report", { preHandler: requireUser }, async (req, reply) => {
+  app.post("/api/reviews/:id/report", { ...RATE.write, preHandler: requireUser, ...bodySchema({ reason: S.str(40) }) }, async (req, reply) => {
     const res = await report(routeId(req.params.id, "Reseña"), req.body?.reason, req.user.id);
     return reply.code(201).send(res);
   });

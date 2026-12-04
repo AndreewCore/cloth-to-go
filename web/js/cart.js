@@ -122,7 +122,7 @@ function closeCart(){
 function cartLineHTML(p){
   return `
     <div class="line">
-      <img src="${escapeHTML(webCover(p))}" alt="" onerror="this.style.display='none'">
+      <img src="${escapeHTML(webCover(p))}" alt="" data-fallback="hide">
       <div class="l-body">
         <b>${escapeHTML(p.name)}</b>
         <div class="meta">Talla ${escapeHTML(p.size)} · ${escapeHTML(materialLabel(p.material))}</div>

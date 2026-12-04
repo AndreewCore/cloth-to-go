@@ -196,7 +196,7 @@ function cardHTML(p){
       <div class="ph">
         ${icon("shirt", { size: 40 })}
         <img src="${escapeHTML(webCover(p))}" alt="${escapeHTML(p.name)}" loading="lazy"
-             onerror="this.style.display='none'">
+             data-fallback="hide">
       </div>
       <div class="body">
         <h3>${escapeHTML(p.name)}</h3>

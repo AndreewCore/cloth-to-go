@@ -123,7 +123,15 @@ export function parseFilters(q = {}) {
   const before = q.before ? new Date(q.before) : null;
   if (before && Number.isNaN(before.getTime())) throw httpError(400, "Cursor no válido.");
   const text = typeof q.q === "string" ? q.q.trim().slice(0, 100) : "";
-  const productId = q.product ? Number(q.product) : undefined;
+  // `Number("abc")` es NaN y Prisma revienta con un 500: el filtro es entrada
+  // del cliente, así que un valor raro es un 400.
+  let productId;
+  if (q.product) {
+    productId = Number(q.product);
+    if (!Number.isInteger(productId) || productId <= 0) throw httpError(400, "Modelo no válido.");
+  }
+  // El cursor es la clave que el propio servidor devolvió (`a:12`, `i:7`…).
+  if (q.beforeKey != null && !/^[aifp]:\d{1,12}$/.test(q.beforeKey)) throw httpError(400, "Cursor no válido.");
   return { actions, actor, from: q.from, to: q.to, limit, before, beforeKey: q.beforeKey ?? null, text, productId };
 }
 

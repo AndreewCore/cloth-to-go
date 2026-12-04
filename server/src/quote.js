@@ -17,6 +17,7 @@ import { orderPoints, rewardById, rewardDiscountCents, rewardIssue } from "./rew
 import { assertRentable, pricedItem } from "./catalog.js";
 import { returnByDate } from "./dates.js";
 import { holidaySet } from "./calendar.js";
+import { bodySchema, S, RATE } from "./http.js";
 
 /** Días que cubre la escalera del carrito (el calendario del checkout). */
 export const CART_LADDER_DAYS = 60;
@@ -114,7 +115,7 @@ function parseQuoteBody(body) {
  * @param {{optionalUser: Function}} guards preHandlers de autenticación.
  */
 export function registerQuoteRoutes(app, { optionalUser }) {
-  app.post("/api/quote", { preHandler: optionalUser }, async (req) => {
+  app.post("/api/quote", { ...RATE.quote, preHandler: optionalUser, ...bodySchema({ items: S.ids(50), start: S.date, end: S.date, delivery: S.str(20), ret: S.str(20), couponId: S.idOrNull }) }, async (req) => {
     const datos = parseQuoteBody(req.body);
     const items = await prisma.item.findMany({
       where: { id: { in: datos.items } },

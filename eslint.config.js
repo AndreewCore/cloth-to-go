@@ -30,7 +30,7 @@ const APP_GLOBALS = {
     "businessCalendar", "setBusinessCalendar", "weekdayISO", "isBusinessDayISO", "nextBusinessDayISO",
     "returnWindowCloseISO", "returnByISO",
     "pricingTexts", "reviewReasons", "reviewReasonLabel", "catalogPrice", "catalogNextDay", "catalogDeposit", "money", "perDay",
-    "sumOrNull", "sortPrice",
+    "sumOrNull", "sortPrice", "handleImageFallback",
     "CATS", "PRODUCTS", "PRODUCT_BY_ID", "productById", "productOrStub", "SIZE_SCALES", "SIZE_ORDER", "SIZES",
     "sizeScale", "sizesInScale",
     "REWARDS", "REWARD_BY_ID", "rewardById",

@@ -7,3 +7,9 @@ allowBuilds:
   # sharp trae su binario precompilado (@img/sharp-<plataforma>); su script
   # solo compilaría libvips desde el código fuente, que no hace falta.
   sharp: false
+
+# Avisos de seguridad en dependencias transitivas de la CLI de Prisma
+# (@prisma/config). Prisma 6 aún no las sube; se fuerzan aquí.
+overrides:
+  effect: '^3.22.1'
+  deepmerge-ts: '>=8.0.0'
