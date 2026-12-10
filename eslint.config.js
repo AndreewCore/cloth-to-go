@@ -109,7 +109,7 @@ const APP_GLOBALS = {
     "openReview", "reviewValid", "renderReview", "compressPhoto", "pickReviewPhoto", "submitReview"
   ],
   main: [
-    "enter", "onSheetClick"
+    "enter", "onSheetClick", "scrollableAncestor", "initMouseDragScroll"
   ],
   api: [
     "DEPLOYED_API", "LOCAL_API_PORT", "API_OVERRIDE_KEY", "API_OFF_REASONS",

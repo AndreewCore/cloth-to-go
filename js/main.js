@@ -232,6 +232,88 @@ for(const sup of [sheet, sheetStack]){
   sup.addEventListener("touchend", onGalleryTouchEnd, { passive: true });
 }
 
+/* Arrastrar con el MOUSE para desplazar, dentro del marco del teléfono.
+   En escritorio la app se ve como un celular y sus barras de desplazamiento
+   están ocultas (para que parezca uno), así que quien la prueba hace lo que
+   haría con el dedo: clic y arrastrar. Con mouse eso no desplaza nada, solo
+   selecciona texto — y sin rueda (o sin saber usarla ahí) el catálogo quedaba
+   inalcanzable. El tacto no pasa por aquí: tiene su desplazamiento nativo. */
+const DRAG_THRESHOLD = 5;   // px: por debajo es un clic con temblor, no un arrastre.
+let dragScroll = null;      // { x, y, sx, sy, moved } mientras el botón está abajo.
+
+/**
+ * El ancestro más cercano de `el` (sin salir de `root`) que puede desplazarse
+ * en el eje dado, o null si no hay ninguno.
+ * @param {Element} el Donde empezó el arrastre.
+ * @param {Element} root Límite de la búsqueda (el marco `.phone`).
+ * @param {"x"|"y"} axis Eje del desplazamiento.
+ * @returns {Element|null}
+ */
+function scrollableAncestor(el, root, axis){
+  for(let n = el; n && n !== root.parentElement; n = n.parentElement){
+    const ov = getComputedStyle(n)[axis === "y" ? "overflowY" : "overflowX"];
+    if(ov !== "auto" && ov !== "scroll") continue;
+    const room = axis === "y" ? n.scrollHeight - n.clientHeight : n.scrollWidth - n.clientWidth;
+    if(room > 0) return n;
+  }
+  return null;
+}
+
+/**
+ * Engancha el arrastre-para-desplazar del mouse al marco del teléfono. Mueve
+ * el contenedor vertical y el horizontal más cercanos al punto de inicio, y
+ * descarta el clic que llega al soltar: si no, soltar encima de una tarjeta
+ * la agregaría al carrito.
+ * @param {Element} root El marco `.phone`.
+ */
+function initMouseDragScroll(root){
+  if(!root) return;
+  root.addEventListener("pointerdown", e=>{
+    if(e.pointerType !== "mouse" || e.button !== 0) return;
+    // En los campos, arrastrar es seleccionar su texto: se respeta.
+    if(e.target.closest("input, textarea, select, [contenteditable]")) return;
+    const sy = scrollableAncestor(e.target, root, "y");
+    const sx = scrollableAncestor(e.target, root, "x");
+    if(!sy && !sx) return;
+    dragScroll = {
+      x: e.clientX, y: e.clientY, sx, sy, moved: false,
+      top: sy ? sy.scrollTop : 0, left: sx ? sx.scrollLeft : 0
+    };
+  });
+  document.addEventListener("pointermove", e=>{
+    if(!dragScroll || e.pointerType !== "mouse") return;
+    const dx = e.clientX - dragScroll.x, dy = e.clientY - dragScroll.y;
+    if(!dragScroll.moved){
+      if(Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      dragScroll.moved = true;
+      root.classList.add("drag-scrolling");
+    }
+    // La selección pudo empezar antes de cruzar el umbral: se descarta.
+    const sel = window.getSelection && window.getSelection();
+    if(sel && sel.rangeCount) sel.removeAllRanges();
+    if(dragScroll.sy) dragScroll.sy.scrollTop = dragScroll.top - dy;
+    if(dragScroll.sx) dragScroll.sx.scrollLeft = dragScroll.left - dx;
+  });
+  const end = ()=>{
+    if(!dragScroll) return;
+    const moved = dragScroll.moved;
+    dragScroll = null;
+    root.classList.remove("drag-scrolling");
+    if(!moved) return;
+    // El click llega justo después del pointerup, en el mismo turno: se anula
+    // ese único click y el filtro se retira en el siguiente.
+    const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    window.addEventListener("click", swallow, true);
+    setTimeout(()=> window.removeEventListener("click", swallow, true), 0);
+  };
+  document.addEventListener("pointerup", end);
+  document.addEventListener("pointercancel", end);
+  // Las fotos se arrastran solas por defecto (arrastrar-y-soltar del navegador)
+  // y eso se come el gesto. La app no usa arrastrar-y-soltar en ningún sitio.
+  root.addEventListener("dragstart", e => e.preventDefault());
+}
+initMouseDragScroll(document.querySelector(".phone"));
+
 // Inputs del panel: actualizan estado sin re-render (para no perder el foco).
 function onFieldInput(e){
   const t = e.target;
