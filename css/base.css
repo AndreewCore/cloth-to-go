@@ -221,3 +221,7 @@ body {
   /* Sin muesca del mockup, la ventana completa solo necesita el área segura real. */
   .sheet.full .sheet-head { padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
 }
+
+/* Arrastre con mouse para desplazar (initMouseDragScroll en main.js): mientras
+   dura no se selecciona texto y el cursor dice que se está arrastrando. */
+.phone.drag-scrolling, .phone.drag-scrolling * { user-select: none; cursor: grabbing; }
